@@ -592,6 +592,17 @@ impl UserInterface for SplitScreen {
         Ok(())
     }
 
+    fn swap_status_lines(
+        &mut self,
+        mut status_lines: Vec<Option<String>>,
+    ) -> Result<Vec<Option<String>>> {
+        status_lines.resize(self.status_area.status_lines.len(), None);
+        status_lines.truncate(self.status_area.status_lines.len());
+        let previous = std::mem::replace(&mut self.status_area.status_lines, status_lines);
+        self.redraw_status_area()?;
+        Ok(previous)
+    }
+
     fn set_top_line(&mut self, line: Option<String>) -> Result<()> {
         if let Some(idx) = self.top_area.find(row_names::HOST_STATUS) {
             if let Some(row) = self.top_area.get_mut(idx) {

@@ -325,7 +325,7 @@ fn parse_key_event(
         Key::Char('\n') => {
             let mut line = Line::from(buffer.submit());
             line.flags.source = Some("user".to_string());
-            writer.send(Event::ServerInput(line)).unwrap();
+            writer.send(Event::ServerInput(None, line)).unwrap();
             if let Ok(mut script) = script.lock() {
                 script.set_prompt_content(String::new(), 0);
             }

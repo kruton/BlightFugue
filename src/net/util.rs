@@ -18,14 +18,36 @@ use crate::model::{self, KEEPALIVE_ENABLED};
 /// configured. This is important for Telnet connections since the protocol itself has no
 /// application layer keepalive.
 pub fn open_tcp_stream(host: &str, port: u16) -> Result<TcpStream> {
+    open_tcp_stream_with_progress(host, port, |_| Ok(()))
+}
+
+pub fn open_tcp_stream_with_progress(
+    host: &str,
+    port: u16,
+    mut progress: impl FnMut(String) -> Result<()>,
+) -> Result<TcpStream> {
     let keepalive = model::Settings::try_load()?
         .get(KEEPALIVE_ENABLED)
         .unwrap_or(true);
-    stream_with_options(host, port, keepalive)
+    stream_with_progress(host, port, keepalive, &mut progress)
 }
 
+#[cfg(test)]
 fn stream_with_options(host: &str, port: u16, keepalive: bool) -> Result<TcpStream> {
-    let sock = Socket::from(opportunistic_connect(prepare_addresses(host, port)?)?);
+    stream_with_progress(host, port, keepalive, &mut |_| Ok(()))
+}
+
+fn stream_with_progress(
+    host: &str,
+    port: u16,
+    keepalive: bool,
+    progress: &mut impl FnMut(String) -> Result<()>,
+) -> Result<TcpStream> {
+    progress(format!("Looking up hostname {host}"))?;
+    let sock = Socket::from(opportunistic_connect(
+        prepare_addresses(host, port)?,
+        progress,
+    )?);
     if keepalive {
         debug!("enabling TCP keepalive");
         // Values are loosely based on Mudlet's settings, but tuned to be a little more aggressive.
@@ -48,9 +70,13 @@ fn stream_with_options(host: &str, port: u16, keepalive: bool) -> Result<TcpStre
 
 // Attempt to connect to each IP address for a remote host and port, returning a `TcpStream` if
 // successful and continuing to try addresses sequentially until one succeeds or we run out.
-fn opportunistic_connect(addrs: Vec<SocketAddr>) -> Result<TcpStream> {
+fn opportunistic_connect(
+    addrs: Vec<SocketAddr>,
+    progress: &mut impl FnMut(String) -> Result<()>,
+) -> Result<TcpStream> {
     let mut last_error = anyhow!("no addresses resolved");
     for addr in addrs {
+        progress(format!("Attempting to connect to {addr}"))?;
         debug!("attempting to connect to {}", addr);
         match TcpStream::connect_timeout(&addr, Duration::from_secs(5)) {
             Ok(stream) => {
@@ -96,6 +122,26 @@ mod tests {
     use socket2::Socket;
 
     use crate::net::util::stream_with_options;
+
+    #[test]
+    fn connection_progress_reports_lookup_and_each_address() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mut messages = Vec::new();
+        let stream = super::stream_with_progress("127.0.0.1", addr.port(), false, &mut |message| {
+            messages.push(message);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(
+            messages,
+            vec![
+                "Looking up hostname 127.0.0.1".to_string(),
+                format!("Attempting to connect to {addr}"),
+            ]
+        );
+        drop(stream);
+    }
 
     #[test]
     fn test_keepalive_disable() {

@@ -29,6 +29,7 @@ pub struct Blight {
     /// Reference to the session's TabSet for read-only Lua access via
     /// `blight.tabs()` / `blight.active_tab()`. None in unit tests.
     tab_set: Option<Arc<Mutex<TabSet>>>,
+    world_manager: Option<Arc<Mutex<crate::session::WorldManager>>>,
 }
 
 impl Blight {
@@ -44,11 +45,29 @@ impl Blight {
             tag_mask: TagMask::default(),
             history_capacity: 32768,
             tab_set: None,
+            world_manager: None,
         }
     }
 
     pub fn set_tab_set(&mut self, tab_set: Arc<Mutex<TabSet>>) {
         self.tab_set = Some(tab_set);
+    }
+
+    pub fn set_world_manager(&mut self, wm: Arc<Mutex<crate::session::WorldManager>>) {
+        self.world_manager = Some(wm);
+    }
+
+    pub fn world_manager_ref(&self) -> Option<Arc<Mutex<crate::session::WorldManager>>> {
+        self.world_manager.clone()
+    }
+
+    pub fn get_current_tab_set(&self) -> Option<Arc<Mutex<TabSet>>> {
+        if let Some(wm) = &self.world_manager {
+            if let Ok(mgr) = wm.lock() {
+                return Some(mgr.get_active_world().tab_set.clone());
+            }
+        }
+        self.tab_set.clone()
     }
 
     /// Internal helper for `LuaScript::reset` so the new Lua state can
@@ -574,7 +593,7 @@ impl UserData for Blight {
             let this_aux = ctx.globals().get::<AnyUserData>("blight")?;
             let this = this_aux.borrow::<Blight>()?;
             let arr = ctx.create_table()?;
-            if let Some(ts) = &this.tab_set {
+            if let Some(ts) = this.get_current_tab_set() {
                 if let Ok(set) = ts.lock() {
                     for (i, tab) in set.list().into_iter().enumerate() {
                         let entry = ctx.create_table()?;
@@ -597,12 +616,97 @@ impl UserData for Blight {
         methods.add_function("active_tab", |ctx, _: ()| -> mlua::Result<String> {
             let this_aux = ctx.globals().get::<AnyUserData>("blight")?;
             let this = this_aux.borrow::<Blight>()?;
-            if let Some(ts) = &this.tab_set {
+            if let Some(ts) = this.get_current_tab_set() {
                 if let Ok(set) = ts.lock() {
                     return Ok(set.active_name().to_string());
                 }
             }
             Ok("main".to_string())
+        });
+
+        methods.add_function("active_world", |ctx, _: ()| -> mlua::Result<String> {
+            let this_aux = ctx.globals().get::<AnyUserData>("blight")?;
+            let this = this_aux.borrow::<Blight>()?;
+            if let Some(wm) = &this.world_manager {
+                if let Ok(mgr) = wm.lock() {
+                    return Ok(mgr.active_world.clone());
+                }
+            }
+            Ok("default".to_string())
+        });
+
+        methods.add_function("current_world", |ctx, _: ()| -> mlua::Result<String> {
+            let this_aux = ctx.globals().get::<AnyUserData>("blight")?;
+            let this = this_aux.borrow::<Blight>()?;
+            if let Some(wm) = &this.world_manager {
+                if let Ok(mgr) = wm.lock() {
+                    return Ok(mgr.active_world.clone());
+                }
+            }
+            Ok("default".to_string())
+        });
+
+        methods.add_function(
+            "is_connected",
+            |ctx, world: Option<String>| -> mlua::Result<bool> {
+                let this_aux = ctx.globals().get::<AnyUserData>("blight")?;
+                let this = this_aux.borrow::<Blight>()?;
+                if let Some(wm) = &this.world_manager {
+                    if let Ok(mgr) = wm.lock() {
+                        let target = world.as_deref().unwrap_or(&mgr.active_world);
+                        if let Some(w) = mgr.worlds.get(target) {
+                            if let Ok(conn) = w.connection.try_lock() {
+                                return Ok(conn.connected());
+                            }
+                        }
+                    }
+                }
+                Ok(false)
+            },
+        );
+
+        methods.add_function("switch_world", |ctx, name: String| -> mlua::Result<()> {
+            let this_aux = ctx.globals().get::<AnyUserData>("blight")?;
+            let this = this_aux.borrow::<Blight>()?;
+            this.main_writer
+                .send(Event::SwitchWorld(name))
+                .map_err(mlua::Error::external)?;
+            Ok(())
+        });
+
+        for (name, forward) in [("next_world", true), ("previous_world", false)] {
+            methods.add_function(name, move |ctx, _: ()| -> mlua::Result<()> {
+                let this_aux = ctx.globals().get::<AnyUserData>("blight")?;
+                let this = this_aux.borrow::<Blight>()?;
+                this.main_writer
+                    .send(Event::CycleWorld(forward))
+                    .map_err(mlua::Error::external)
+            });
+        }
+
+        methods.add_function("worlds", |ctx, _: ()| -> mlua::Result<Table> {
+            let this_aux = ctx.globals().get::<AnyUserData>("blight")?;
+            let this = this_aux.borrow::<Blight>()?;
+            let table = ctx.create_table()?;
+            if let Some(wm) = &this.world_manager {
+                if let Ok(mgr) = wm.lock() {
+                    let mut i = 1;
+                    for (name, world) in &mgr.worlds {
+                        let w_table = ctx.create_table()?;
+                        w_table.set("name", name.clone())?;
+                        w_table.set("active", name == &mgr.active_world)?;
+                        if let Ok(conn) = world.connection.try_lock() {
+                            w_table.set("connected", conn.connected())?;
+                            w_table.set("host", conn.host.clone())?;
+                            w_table.set("port", conn.port)?;
+                            w_table.set("tls", conn.tls)?;
+                        }
+                        table.set(i, w_table)?;
+                        i += 1;
+                    }
+                }
+            }
+            Ok(table)
         });
 
         // Switch tab indicator placement.
@@ -712,6 +816,19 @@ mod test_blight {
                 .unwrap(),
             (PROJECT_NAME.to_string(), VERSION.to_string())
         );
+    }
+
+    #[test]
+    fn world_cycle_functions_queue_each_request() {
+        let (lua, reader) = get_lua_state();
+        lua.load("blight.next_world(); blight.next_world(); blight.previous_world()")
+            .exec()
+            .unwrap();
+        for forward in [true, true, false] {
+            assert!(
+                matches!(reader.try_recv().unwrap(), Event::CycleWorld(value) if value == forward)
+            );
+        }
     }
 
     #[test]

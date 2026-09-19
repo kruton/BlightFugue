@@ -3,7 +3,6 @@ use encoding_rs::Encoding;
 use libmudtelnet::{
     compatibility::CompatibilityTable, telnet::op_command as cmd, telnet::op_option as opt, Parser,
 };
-use log::debug;
 use std::sync::{atomic::AtomicBool, mpsc::Sender, Arc, Mutex};
 
 use crate::{
@@ -21,127 +20,362 @@ use crate::{
 };
 
 use crate::net::CertificateValidation;
-#[cfg(test)]
-use mockall::automock;
+
+use std::collections::{HashMap, HashSet};
+
+pub struct World {
+    #[allow(dead_code)]
+    pub name: String,
+    pub connection: Arc<Mutex<MudConnection>>,
+    pub telnet_parser: Arc<Mutex<Parser>>,
+    pub output_buffer: Arc<Mutex<OutputBuffer>>,
+    pub tab_set: Arc<Mutex<TabSet>>,
+    pub transmit_writer: Option<crate::net::WakingSender>,
+    pub prompt: crate::model::Line,
+    pub connecting: bool,
+    pub close_requested: bool,
+    pub unread_prompt: bool,
+    pub status_lines: Vec<Option<String>>,
+}
+
+impl World {
+    pub fn new(name: &str, codec: Option<&'static encoding_rs::Encoding>, is_active: bool) -> Self {
+        let mut tab_set = TabSet::new();
+        if !is_active {
+            tab_set.stash_active_history(crate::ui::History::new());
+        }
+        Self {
+            name: name.to_string(),
+            connection: Arc::new(Mutex::new(MudConnection::new())),
+            telnet_parser: Arc::new(Mutex::new(Parser::with_support_and_capacity(
+                BUFFER_SIZE,
+                build_compatibility_table(),
+            ))),
+            output_buffer: Arc::new(Mutex::new(OutputBuffer::new(
+                &TelnetMode::UnterminatedPrompt,
+                codec,
+            ))),
+            tab_set: Arc::new(Mutex::new(tab_set)),
+            transmit_writer: None,
+            prompt: crate::model::Line::from(""),
+            connecting: false,
+            close_requested: false,
+            unread_prompt: false,
+            status_lines: Vec::new(),
+        }
+    }
+}
+
+pub struct WorldManager {
+    pub worlds: HashMap<String, World>,
+    pub active_world: String,
+    pub supported_protocols: HashSet<u8>,
+}
+
+impl WorldManager {
+    pub fn new(codec: Option<&'static encoding_rs::Encoding>) -> Self {
+        let mut worlds = HashMap::new();
+        let default_world = World::new("default", codec, true);
+        worlds.insert("default".to_string(), default_world);
+        Self {
+            worlds,
+            active_world: "default".to_string(),
+            supported_protocols: HashSet::new(),
+        }
+    }
+
+    pub fn get_active_world(&self) -> &World {
+        self.worlds.get(&self.active_world).unwrap()
+    }
+
+    #[allow(dead_code)]
+    pub fn get_active_world_mut(&mut self) -> &mut World {
+        self.worlds.get_mut(&self.active_world).unwrap()
+    }
+
+    pub fn adjacent_world(&self, forward: bool) -> Option<String> {
+        let mut names: Vec<_> = self.worlds.keys().collect();
+        names.sort();
+        let current = names.iter().position(|name| **name == self.active_world)?;
+        let next = if forward {
+            (current + 1) % names.len()
+        } else {
+            (current + names.len() - 1) % names.len()
+        };
+        Some(names[next].to_string())
+    }
+
+    pub fn enable_proto(&mut self, proto: u8) {
+        self.supported_protocols.insert(proto);
+        for world in self.worlds.values_mut() {
+            if let Ok(mut parser) = world.telnet_parser.lock() {
+                parser.options.support(proto);
+            }
+        }
+    }
+
+    pub fn disable_proto(&mut self, proto: u8) {
+        self.supported_protocols.remove(&proto);
+        for world in self.worlds.values_mut() {
+            if let Ok(mut parser) = world.telnet_parser.lock() {
+                let mut opt = parser.options.get_option(proto);
+                opt.local = false;
+                opt.remote = false;
+                parser.options.set_option(proto, opt);
+            }
+        }
+    }
+
+    pub fn ensure_world(
+        &mut self,
+        world_name: &str,
+        codec: Option<&'static encoding_rs::Encoding>,
+    ) {
+        if self.worlds.contains_key(world_name) {
+            return;
+        }
+
+        let default_is_unconnected = self.active_world == "default"
+            && self
+                .worlds
+                .get("default")
+                .map(|w| !w.connection.lock().unwrap().connected())
+                .unwrap_or(false);
+
+        let is_active = default_is_unconnected || self.active_world == world_name;
+
+        if default_is_unconnected && world_name != "default" {
+            let mut world = self.worlds.remove("default").unwrap();
+            world.name = world_name.to_string();
+            self.worlds.insert(world_name.to_string(), world);
+            self.active_world = world_name.to_string();
+            return;
+        }
+
+        let world = World::new(world_name, codec, is_active);
+        if let Ok(mut parser) = world.telnet_parser.lock() {
+            for &proto in &self.supported_protocols {
+                parser.options.support(proto);
+            }
+        }
+        self.worlds.insert(world_name.to_string(), world);
+    }
+}
 
 #[derive(Clone)]
 pub struct Session {
-    pub connection: Arc<Mutex<MudConnection>>,
+    pub world_manager: Arc<Mutex<WorldManager>>,
     pub main_writer: Sender<Event>,
     pub timer_writer: Sender<TimerEvent>,
-    pub telnet_parser: Arc<Mutex<Parser>>,
-    pub output_buffer: Arc<Mutex<OutputBuffer>>,
     pub prompt_input: Arc<Mutex<String>>,
     pub lua_script: Arc<Mutex<LuaScript>>,
     pub logger: Arc<Mutex<dyn LogWriter + Send>>,
     pub tts_ctrl: Arc<Mutex<TTSController>>,
     pub command_buffer: Arc<Mutex<CommandBuffer>>,
     pub echo_input: Arc<AtomicBool>,
-    /// Tab routing + per-tab scrollback. The currently-active tab's
-    /// History lives in the [`UserInterface`]; this struct holds the rest.
-    /// See [`TabSet`] for the switch protocol.
-    ///
-    /// [`UserInterface`]: crate::ui::UserInterface
-    pub tab_set: Arc<Mutex<TabSet>>,
     pub _codec: Option<&'static encoding_rs::Encoding>,
 }
 
-#[cfg_attr(test, automock)]
 impl Session {
-    pub fn connect(
-        &mut self,
-        host: &str,
-        port: u16,
-        tls: bool,
-        tls_validation: CertificateValidation,
-    ) -> bool {
-        let mut connected = false;
-        let mut conn_id = 0u16;
-        if let Ok(mut connection) = self.connection.lock() {
-            connected = match connection.connect(host, port, tls, tls_validation) {
-                Ok(_) => {
-                    conn_id = connection.id;
-                    true
-                }
-                Err(err) => {
-                    debug!("Failed to connect: {}", err);
-                    self.main_writer
-                        .send(Event::Error(format!("{err}")))
-                        .unwrap();
-                    false
-                }
-            };
+    /// Perform DNS/TCP work on a private connection without holding UI locks.
+    pub fn connect(&mut self, world_name: &str, mut connection: MudConnection) {
+        let id = connection.id;
+        let host = connection.host.clone();
+        let port = connection.port;
+        let result = connection.connect_with_progress(
+            &host,
+            port,
+            connection.tls,
+            connection.tls_validation,
+            |message| {
+                let worlds = self.world_manager.lock().unwrap();
+                let current = worlds
+                    .worlds
+                    .get(world_name)
+                    .map(|w| w.connecting && w.connection.lock().unwrap().id == id)
+                    .unwrap_or(false);
+                anyhow::ensure!(current, "Connection attempt cancelled");
+                self.main_writer
+                    .send(Event::WorldInfo(world_name.to_string(), id, message))?;
+                Ok(())
+            },
+        );
+        let mut worlds = self.world_manager.lock().unwrap();
+        let Some(world) = worlds.worlds.get_mut(world_name) else {
+            return;
+        };
+        if !world.connecting || world.connection.lock().unwrap().id != id {
+            return;
         }
-        if connected {
-            self.main_writer
-                .send(Event::StartLogging(host.to_string(), false))
-                .unwrap();
-            self.main_writer.send(Event::Connected(conn_id)).unwrap();
-        } else {
-            self.main_writer.send(Event::ConnectionFailed).unwrap();
+        match result {
+            Ok(()) => {
+                *world.connection.lock().unwrap() = connection;
+                self.main_writer
+                    .send(Event::StartLogging(host, false))
+                    .unwrap();
+                self.main_writer
+                    .send(Event::Connected(world_name.to_string(), id))
+                    .unwrap();
+            }
+            Err(err) => {
+                self.main_writer
+                    .send(Event::ConnectionFailed(
+                        world_name.to_string(),
+                        id,
+                        err.to_string(),
+                    ))
+                    .unwrap();
+            }
         }
-        connected
     }
 
-    pub fn disconnect(&mut self) {
-        let mut connection = self.connection.lock().unwrap();
-        if connection.connected() {
-            connection.disconnect().ok();
-            if let Ok(mut output_buffer) = self.output_buffer.lock() {
-                output_buffer.clear()
+    pub fn disconnect(&mut self, world_name: Option<&str>) {
+        let should_stop_log = {
+            let worlds = self.world_manager.lock().unwrap();
+            let target_world = world_name.unwrap_or(&worlds.active_world);
+            if let Some(world) = worlds.worlds.get(target_world) {
+                let mut connection = world.connection.lock().unwrap();
+                if connection.connected() {
+                    connection.disconnect().ok();
+                    if let Ok(mut output_buffer) = world.output_buffer.lock() {
+                        output_buffer.clear()
+                    }
+
+                    if let Ok(mut parser) = world.telnet_parser.lock() {
+                        parser.options.reset_states();
+                    };
+
+                    target_world == worlds.active_world
+                } else {
+                    false
+                }
+            } else {
+                false
             }
+        };
 
-            if let Ok(mut parser) = self.telnet_parser.lock() {
-                parser.options.reset_states();
-            };
-
+        if should_stop_log {
             self.stop_logging();
         }
     }
 
-    pub fn try_disconnect(&mut self) {
-        if let Ok(mut connection) = self.connection.try_lock() {
-            if connection.connected() {
-                connection.disconnect().ok();
-                if let Ok(mut output_buffer) = self.output_buffer.lock() {
-                    output_buffer.clear()
+    pub fn try_disconnect(&mut self, world_name: Option<&str>) {
+        let should_stop_log = if let Ok(worlds) = self.world_manager.try_lock() {
+            let target_world = world_name.unwrap_or(&worlds.active_world);
+            if let Some(world) = worlds.worlds.get(target_world) {
+                if let Ok(mut connection) = world.connection.try_lock() {
+                    if connection.connected() {
+                        connection.disconnect().ok();
+                        if let Ok(mut output_buffer) = world.output_buffer.lock() {
+                            output_buffer.clear()
+                        }
+
+                        if let Ok(mut parser) = world.telnet_parser.lock() {
+                            parser.options.reset_states();
+                        };
+
+                        target_world == worlds.active_world
+                    } else {
+                        false
+                    }
+                } else {
+                    false
                 }
-
-                if let Ok(mut parser) = self.telnet_parser.lock() {
-                    parser.options.reset_states();
-                };
-
-                self.stop_logging();
+            } else {
+                false
             }
+        } else {
+            false
+        };
+
+        if should_stop_log {
+            self.stop_logging();
         }
     }
 
-    pub fn connected(&self) -> bool {
-        let connection = self.connection.lock().unwrap();
-        connection.connected()
-    }
-
-    pub fn host(&self) -> String {
-        let connection = self.connection.lock().unwrap();
-        connection.host.clone()
-    }
-
-    pub fn port(&self) -> u16 {
-        let connection = self.connection.lock().unwrap();
-        connection.port
-    }
-
-    pub fn tls(&self) -> bool {
-        let connection = self.connection.lock().unwrap();
-        connection.tls
-    }
-
-    pub fn verify_cert(&self) -> bool {
-        let connection = self.connection.lock().unwrap();
-        match connection.tls_validation {
-            CertificateValidation::Enabled => true,
-            CertificateValidation::DangerousDisabled => false,
+    pub fn connected(&self, world_name: Option<&str>) -> bool {
+        let worlds = self.world_manager.lock().unwrap();
+        let target = world_name.unwrap_or(&worlds.active_world);
+        if let Some(w) = worlds.worlds.get(target) {
+            w.connection.lock().unwrap().connected()
+        } else {
+            false
         }
+    }
+
+    pub fn host(&self, world_name: Option<&str>) -> String {
+        let worlds = self.world_manager.lock().unwrap();
+        let target = world_name.unwrap_or(&worlds.active_world);
+        if let Some(w) = worlds.worlds.get(target) {
+            w.connection.lock().unwrap().host.clone()
+        } else {
+            "".to_string()
+        }
+    }
+
+    pub fn port(&self, world_name: Option<&str>) -> u16 {
+        let worlds = self.world_manager.lock().unwrap();
+        let target = world_name.unwrap_or(&worlds.active_world);
+        if let Some(w) = worlds.worlds.get(target) {
+            w.connection.lock().unwrap().port
+        } else {
+            0
+        }
+    }
+
+    pub fn tls(&self, world_name: Option<&str>) -> bool {
+        let worlds = self.world_manager.lock().unwrap();
+        let target = world_name.unwrap_or(&worlds.active_world);
+        if let Some(w) = worlds.worlds.get(target) {
+            w.connection.lock().unwrap().tls
+        } else {
+            false
+        }
+    }
+
+    pub fn verify_cert(&self, world_name: Option<&str>) -> bool {
+        let worlds = self.world_manager.lock().unwrap();
+        let target = world_name.unwrap_or(&worlds.active_world);
+        if let Some(w) = worlds.worlds.get(target) {
+            match w.connection.lock().unwrap().tls_validation {
+                CertificateValidation::Enabled => true,
+                CertificateValidation::DangerousDisabled => false,
+            }
+        } else {
+            false
+        }
+    }
+
+    pub fn active_world_tab_set(&self) -> Arc<Mutex<TabSet>> {
+        self.world_manager
+            .lock()
+            .unwrap()
+            .get_active_world()
+            .tab_set
+            .clone()
+    }
+
+    pub fn active_world_parser(&self) -> Arc<Mutex<Parser>> {
+        self.world_manager
+            .lock()
+            .unwrap()
+            .get_active_world()
+            .telnet_parser
+            .clone()
+    }
+
+    #[allow(dead_code)]
+    pub fn active_world_output_buffer(&self) -> Arc<Mutex<OutputBuffer>> {
+        self.world_manager
+            .lock()
+            .unwrap()
+            .get_active_world()
+            .output_buffer
+            .clone()
+    }
+
+    pub fn active_world_name(&self) -> String {
+        self.world_manager.lock().unwrap().active_world.clone()
     }
 
     pub fn start_logging(&self, host: &str) {
@@ -168,7 +402,7 @@ impl Session {
     }
 
     pub fn close(&mut self) -> Result<()> {
-        self.try_disconnect();
+        self.try_disconnect(None);
         self.main_writer.send(Event::Quit(QuitMethod::System))?;
         self.timer_writer.send(TimerEvent::Quit)?;
         self.tts_ctrl.lock().unwrap().shutdown();
@@ -275,29 +509,28 @@ impl SessionBuilder {
         let last_command_enabled = self.last_command;
         let log_timestamps = self.log_timestamps;
 
-        // TabSet must be constructed before LuaScript so Blight can hold a
-        // reference to it (used by `blight.tabs()` / `blight.active_tab()`).
-        let tab_set = Arc::new(Mutex::new(TabSet::new()));
+        let world_manager = Arc::new(Mutex::new(WorldManager::new(self.codec)));
+
+        let tab_set = world_manager
+            .lock()
+            .unwrap()
+            .get_active_world()
+            .tab_set
+            .clone();
 
         let lua_builder = LuaScriptBuilder::new(main_writer.clone())
             .dimensions(dimensions)
             .tts_enabled(tts_enabled)
             .reader_mode(reader_mode)
+            .world_manager(world_manager.clone())
             .tab_set(tab_set.clone());
 
         let lua_script = Arc::new(Mutex::new(lua_builder.build()));
+
         Session {
-            connection: Arc::new(Mutex::new(MudConnection::new())),
+            world_manager,
             main_writer,
             timer_writer,
-            telnet_parser: Arc::new(Mutex::new(Parser::with_support_and_capacity(
-                BUFFER_SIZE,
-                build_compatibility_table(),
-            ))),
-            output_buffer: Arc::new(Mutex::new(OutputBuffer::new(
-                &TelnetMode::UnterminatedPrompt,
-                self.codec,
-            ))),
             prompt_input: Arc::new(Mutex::new(String::new())),
             lua_script: lua_script.clone(),
             logger: Arc::new(Mutex::new(Logger::new(log_timestamps))),
@@ -308,7 +541,6 @@ impl SessionBuilder {
                 last_command_enabled,
             ))),
             echo_input: Arc::new(AtomicBool::new(echo_input)),
-            tab_set,
             _codec: self.codec,
         }
     }
@@ -349,6 +581,48 @@ mod session_test {
         }
 
         (session, reader, timer_reader)
+    }
+
+    #[test]
+    fn world_cycle_wraps_in_alphabetical_order() {
+        let mut worlds = WorldManager::new(None);
+        assert_eq!(worlds.adjacent_world(true).as_deref(), Some("default"));
+        assert_eq!(worlds.adjacent_world(false).as_deref(), Some("default"));
+        for name in ["c", "a", "b"] {
+            worlds.ensure_world(name, None);
+        }
+        for (active, next, previous) in [("a", "b", "c"), ("b", "c", "a"), ("c", "a", "b")] {
+            worlds.active_world = active.to_string();
+            assert_eq!(worlds.adjacent_world(true).as_deref(), Some(next));
+            assert_eq!(worlds.adjacent_world(false).as_deref(), Some(previous));
+        }
+        worlds.worlds.clear();
+        assert_eq!(worlds.adjacent_world(true), None);
+    }
+
+    #[test]
+    fn first_world_preserves_tabs_and_history() {
+        let mut worlds = WorldManager::new(None);
+        let tabs = worlds.get_active_world().tab_set.clone();
+        {
+            let mut tabs = tabs.lock().unwrap();
+            tabs.create("chat", crate::tabs::TabOpts::default())
+                .unwrap();
+            tabs.output_to("chat", &Line::from("saved chat")).unwrap();
+        }
+        worlds.ensure_world("first", None);
+        assert_eq!(worlds.active_world, "first");
+        assert!(!worlds.worlds.contains_key("default"));
+        let world = worlds.get_active_world();
+        assert_eq!(world.name, "first");
+        assert!(Arc::ptr_eq(&tabs, &world.tab_set));
+        let history = tabs
+            .lock()
+            .unwrap()
+            .take_for_switch("chat")
+            .unwrap()
+            .unwrap();
+        assert_eq!(history.get(0).line(), "saved chat");
     }
 
     #[test]

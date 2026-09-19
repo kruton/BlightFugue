@@ -222,6 +222,13 @@ function BlightLib.output(...) end
 ---@return integer, integer
 function BlightLib.terminal_dimensions() end
 
+
+---Cycles forward through worlds alphabetically, wrapping at the end.
+function BlightLib.next_world() end
+
+---Cycles backward through worlds alphabetically, wrapping at the start.
+function BlightLib.previous_world() end
+
 ---Binds a key sequence to a callback function.
 ---
 ---Key formats:
@@ -516,7 +523,9 @@ function MudLib.output(msg) end
 function MudLib.connect(host, port, tls, verify_cert, name) end
 
 ---Disconnects from the current MUD server.
-function MudLib.disconnect() end
+---@param world? string World name; defaults to the active world.
+---@param close? boolean Close after disconnect if read; always close if already disconnected.
+function MudLib.disconnect(world, close) end
 
 ---Reconnects to the last MUD server.
 function MudLib.reconnect() end

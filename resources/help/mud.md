@@ -97,8 +97,19 @@ end)
 
 ##
 
-***mud.disconnect()***
-Disconnect from the current mud
+***mud.disconnect([world [, close]])***
+Disconnect from the current mud.
+
+The optional `world` selects a world by name; omitted or nil means the active
+world. With `close=true` (used by `/dc` and `/disconnect`), the buffer closes
+after disconnecting if it has no unread output. Calling `/dc` on an already
+disconnected world closes it even if it has unread output. Closing the active
+world displays the next world alphabetically, or an empty default buffer if
+there are no other worlds.
+
+Connection lookup, connection attempts, success, failure, and disconnection
+messages are written to the corresponding world's buffer. A pending attempt
+can be cancelled with `/dc`; it will not reopen the buffer later.
 
 ##
 

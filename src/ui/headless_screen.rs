@@ -108,6 +108,13 @@ impl UserInterface for HeadlessScreen {
         Ok(())
     }
 
+    fn swap_status_lines(
+        &mut self,
+        _status_lines: Vec<Option<String>>,
+    ) -> anyhow::Result<Vec<Option<String>>> {
+        Ok(Vec::new())
+    }
+
     fn set_top_line(&mut self, _info: Option<String>) -> anyhow::Result<()> {
         Ok(())
     }

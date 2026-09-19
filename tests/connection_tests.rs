@@ -73,3 +73,165 @@ fn test_is_connected() {
     rt.script = Some("tests/is_connected.lua".to_string());
     join_blightmud(common::start_blightmud(rt))
 }
+
+#[test]
+fn test_multi_world_connect() {
+    let mut server_a = Server::bind(0);
+    let mut server_b = Server::bind(0);
+
+    let lua_script = format!(
+        r#"
+pcall(servers.remove, "world_a")
+pcall(servers.remove, "world_b")
+servers.add("world_a", "{ip_a}", {port_a})
+servers.add("world_b", "{ip_b}", {port_b})
+
+mud.connect("{ip_a}", {port_a}, false, false, "world_a")
+
+local a_connected = false
+local b_connected = false
+
+local check_timer
+check_timer = timer.add(0.05, 0, function()
+    if mud.is_connected("world_a") and not b_connected then
+        a_connected = true
+        b_connected = true
+        mud.connect("{ip_b}", {port_b}, false, false, "world_b")
+    elseif a_connected and mud.is_connected("world_b") then
+        timer.remove(check_timer)
+        assert(mud.is_connected("world_a") == true, "world_a should still be connected")
+        assert(mud.is_connected("world_b") == true, "world_b should be connected")
+        assert(blight.active_world() == "world_b", "world_b should be active")
+        blight.switch_world("world_a")
+        timer.add(0.05, 1, function()
+            assert(blight.active_world() == "world_a", "world_a should now be active")
+            pcall(servers.remove, "world_a")
+            pcall(servers.remove, "world_b")
+            blight.quit()
+        end)
+    end
+end)
+"#,
+        ip_a = server_a.local_addr.ip(),
+        port_a = server_a.local_addr.port(),
+        ip_b = server_b.local_addr.ip(),
+        port_b = server_b.local_addr.port(),
+    );
+
+    let mut rt = RuntimeConfig::default();
+    rt.headless_mode = true;
+    rt.integration_test = true;
+    rt.eval = Some(lua_script);
+    let handle = common::start_blightmud(rt);
+
+    let conn_a = server_a.listen();
+    assert!(conn_a.is_ok());
+    let conn_a = conn_a.unwrap();
+    assert!(conn_a.stream.is_some());
+
+    let conn_b = server_b.listen();
+    assert!(conn_b.is_ok());
+    let conn_b = conn_b.unwrap();
+    assert!(conn_b.stream.is_some());
+
+    join_blightmud(handle);
+}
+
+#[test]
+fn background_world_receives_protocol_reply() {
+    use std::time::Duration;
+
+    let mut server_a = Server::bind(0);
+    let mut server_b = Server::bind(0);
+    let mut rt = RuntimeConfig::default();
+    rt.headless_mode = true;
+    rt.integration_test = true;
+    rt.eval = Some(format!(
+        r#"
+        mud.on_connect(function(_, _, info)
+            if info.name == "a" then
+                mud.connect("127.0.0.1", {port_b}, false, false, "b")
+            else
+                mud.send_to("a", "ready")
+            end
+        end)
+        mud.add_output_listener(function(line)
+            if line:line():find("review_done") then blight.quit() end
+        end)
+        timer.add(3, 1, function() blight.quit() end)
+        mud.connect("127.0.0.1", {port_a}, false, false, "a")
+    "#,
+        port_a = server_a.local_addr.port(),
+        port_b = server_b.local_addr.port(),
+    ));
+    let handle = common::start_blightmud(rt);
+    let mut a = server_a.listen().unwrap();
+    let mut b = server_b.listen().unwrap();
+    assert!(a.recv_string().contains("ready"));
+    // Ask the background connection for its terminal type.
+    a.send(&[255, 253, 24, 255, 250, 24, 1, 255, 240]);
+    a.stream
+        .as_ref()
+        .unwrap()
+        .set_read_timeout(Some(Duration::from_millis(500)))
+        .unwrap();
+    let mut reply = Vec::new();
+    loop {
+        let data = a.recv();
+        if data.is_empty() {
+            break;
+        }
+        reply.extend(data);
+        if reply.windows(2).any(|w| w == [255, 240]) {
+            break;
+        }
+    }
+    b.stream
+        .as_ref()
+        .unwrap()
+        .set_read_timeout(Some(Duration::from_millis(100)))
+        .unwrap();
+    let wrong_world_reply = b.recv();
+    a.send(b"review_done\r\n");
+    join_blightmud(handle);
+    assert!(
+        reply.windows(4).any(|w| w == [255, 250, 24, 0]),
+        "missing TTYPE reply: {reply:?}"
+    );
+    assert!(
+        wrong_world_reply.is_empty(),
+        "reply leaked to active world: {wrong_world_reply:?}"
+    );
+}
+
+#[test]
+fn dc_closes_connected_world_and_returns_to_next_world() {
+    let server_a = Server::bind(0);
+    let server_b = Server::bind(0);
+    let mut rt = RuntimeConfig::default();
+    rt.headless_mode = true;
+    rt.integration_test = true;
+    rt.eval = Some(format!(
+        r#"
+        local stage = 0
+        mud.connect("127.0.0.1", {port_a}, false, false, "a")
+        timer.add(0.05, 0, function()
+            if stage == 0 and mud.is_connected("a") then
+                stage = 1
+                mud.connect("127.0.0.1", {port_b}, false, false, "b")
+            elseif stage == 1 and mud.is_connected("b") then
+                stage = 2
+                mud.disconnect(nil, true)
+            elseif stage == 2 and blight.active_world() == "a" then
+                assert(mud.is_connected("a"))
+                assert(#blight.worlds() == 1, "dc should remove b")
+                blight.quit()
+            end
+        end)
+        timer.add(5, 1, function() error("dc did not close the world") end)
+    "#,
+        port_a = server_a.local_addr.port(),
+        port_b = server_b.local_addr.port()
+    ));
+    join_blightmud(common::start_blightmud(rt));
+}

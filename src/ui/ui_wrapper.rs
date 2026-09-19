@@ -187,6 +187,13 @@ impl UserInterface for UiWrapper {
         self.screen.set_status_line(line, info)
     }
 
+    fn swap_status_lines(
+        &mut self,
+        status_lines: Vec<Option<String>>,
+    ) -> Result<Vec<Option<String>>> {
+        self.screen.swap_status_lines(status_lines)
+    }
+
     fn set_top_line(&mut self, info: Option<String>) -> Result<()> {
         self.screen.set_top_line(info)
     }

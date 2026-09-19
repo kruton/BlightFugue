@@ -47,6 +47,19 @@ when inline mode is active. The two settings compose orthogonally.
 
 ##
 
+## Current world in Lua
+
+Use `blight.active_world()` (or `mud.active_world()`) to get the active world
+name. For example, in your custom status update function:
+
+```lua
+blight.status_line(0, "World: " .. blight.active_world())
+```
+
+Custom status text is a snapshot scoped to the active world. Blightmud preserves
+and restores it when switching worlds; run your update function again when the
+text's inputs change. The default `host_status` row updates automatically.
+
 ## Lua API for arbitrary rows
 
 ```lua

@@ -449,6 +449,13 @@ impl UserInterface for ReaderScreen {
         Ok(())
     }
 
+    fn swap_status_lines(
+        &mut self,
+        _status_lines: Vec<Option<String>>,
+    ) -> Result<Vec<Option<String>>> {
+        Ok(Vec::new())
+    }
+
     fn set_top_line(&mut self, _info: Option<String>) -> anyhow::Result<()> {
         Ok(())
     }

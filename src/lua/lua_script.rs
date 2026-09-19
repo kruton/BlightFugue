@@ -64,6 +64,7 @@ pub struct LuaScriptBuilder {
     /// userdata to expose `blight.tabs()` / `blight.active_tab()`. None
     /// in unit tests that don't construct a full Session.
     tab_set: Option<Arc<Mutex<crate::tabs::TabSet>>>,
+    world_manager: Option<Arc<Mutex<crate::session::WorldManager>>>,
 }
 
 impl LuaScriptBuilder {
@@ -74,6 +75,7 @@ impl LuaScriptBuilder {
             reader_mode: false,
             tts_enabled: false,
             tab_set: None,
+            world_manager: None,
         }
     }
 
@@ -94,6 +96,14 @@ impl LuaScriptBuilder {
 
     pub fn tab_set(mut self, tab_set: Arc<Mutex<crate::tabs::TabSet>>) -> Self {
         self.tab_set = Some(tab_set);
+        self
+    }
+
+    pub fn world_manager(
+        mut self,
+        world_manager: Arc<Mutex<crate::session::WorldManager>>,
+    ) -> Self {
+        self.world_manager = Some(world_manager);
         self
     }
 
@@ -153,6 +163,9 @@ fn create_default_lua_state(builder: LuaScriptBuilder, store: Option<Store>) -> 
     let mut blight = Blight::new(writer.clone());
     if let Some(ts) = builder.tab_set.clone() {
         blight.set_tab_set(ts);
+    }
+    if let Some(wm) = builder.world_manager.clone() {
+        blight.set_world_manager(wm);
     }
     let store = match store {
         Some(store) => store,
@@ -281,12 +294,23 @@ impl LuaScript {
             .get::<AnyUserData>("blight")
             .ok()
             .and_then(|ud| ud.borrow::<Blight>().ok().and_then(|b| b.tab_set_ref()));
+        let world_manager = self
+            .state
+            .globals()
+            .get::<AnyUserData>("blight")
+            .ok()
+            .and_then(|ud| {
+                ud.borrow::<Blight>()
+                    .ok()
+                    .and_then(|b| b.world_manager_ref())
+            });
         let builder = LuaScriptBuilder {
             writer: self.writer.clone(),
             dimensions,
             tts_enabled: self.tts_enabled,
             reader_mode: self.reader_mode,
             tab_set,
+            world_manager,
         };
         self.state = create_default_lua_state(builder, store);
         Ok(())
@@ -567,42 +591,64 @@ impl LuaScript {
         }
     }
 
-    pub fn proto_disabled(&mut self, proto: u8) {
-        self.exec_lua(&mut || -> LuaResult<()> {
-            let table: mlua::Table = self
-                .state
-                .named_registry_value(PROTO_DISABLED_LISTENERS_TABLE)?;
-            for pair in table.pairs::<mlua::Value, mlua::Function>() {
-                let (_, cb) = pair.unwrap();
-                cb.call::<()>(proto)?;
-            }
-            Ok(())
+    // Restore callback context even when Lua raises an error, so later sends
+    // outside a callback continue to target the active world.
+    fn with_protocol_world(
+        &self,
+        world: &str,
+        callback: impl FnOnce() -> LuaResult<()>,
+    ) -> LuaResult<()> {
+        let previous: Option<String> = self.state.named_registry_value(PROTO_CALLBACK_WORLD)?;
+        self.state
+            .set_named_registry_value(PROTO_CALLBACK_WORLD, world)?;
+        let result = callback();
+        self.state
+            .set_named_registry_value(PROTO_CALLBACK_WORLD, previous)?;
+        result
+    }
+
+    pub fn proto_disabled(&mut self, world: &str, proto: u8) {
+        self.exec_lua(&mut || {
+            self.with_protocol_world(world, || {
+                let table: mlua::Table = self
+                    .state
+                    .named_registry_value(PROTO_DISABLED_LISTENERS_TABLE)?;
+                for pair in table.pairs::<mlua::Value, mlua::Function>() {
+                    let (_, cb) = pair.unwrap();
+                    cb.call::<()>(proto)?;
+                }
+                Ok(())
+            })
         });
     }
 
-    pub fn proto_enabled(&mut self, proto: u8) {
-        self.exec_lua(&mut || -> LuaResult<()> {
-            let table: mlua::Table = self
-                .state
-                .named_registry_value(PROTO_ENABLED_LISTENERS_TABLE)?;
-            for pair in table.pairs::<mlua::Value, mlua::Function>() {
-                let (_, cb) = pair.unwrap();
-                cb.call::<()>(proto)?;
-            }
-            Ok(())
+    pub fn proto_enabled(&mut self, world: &str, proto: u8) {
+        self.exec_lua(&mut || {
+            self.with_protocol_world(world, || {
+                let table: mlua::Table = self
+                    .state
+                    .named_registry_value(PROTO_ENABLED_LISTENERS_TABLE)?;
+                for pair in table.pairs::<mlua::Value, mlua::Function>() {
+                    let (_, cb) = pair.unwrap();
+                    cb.call::<()>(proto)?;
+                }
+                Ok(())
+            })
         });
     }
 
-    pub fn proto_subneg(&mut self, proto: u8, bytes: &[u8]) {
-        self.exec_lua(&mut || -> LuaResult<()> {
-            let table: mlua::Table = self
-                .state
-                .named_registry_value(PROTO_SUBNEG_LISTENERS_TABLE)?;
-            for pair in table.pairs::<mlua::Value, mlua::Function>() {
-                let (_, cb) = pair.unwrap();
-                cb.call::<()>((proto, bytes.to_vec()))?;
-            }
-            Ok(())
+    pub fn proto_subneg(&mut self, world: &str, proto: u8, bytes: &[u8]) {
+        self.exec_lua(&mut || {
+            self.with_protocol_world(world, || {
+                let table: mlua::Table = self
+                    .state
+                    .named_registry_value(PROTO_SUBNEG_LISTENERS_TABLE)?;
+                for pair in table.pairs::<mlua::Value, mlua::Function>() {
+                    let (_, cb) = pair.unwrap();
+                    cb.call::<()>((proto, bytes.to_vec()))?;
+                }
+                Ok(())
+            })
         });
     }
 
@@ -1037,6 +1083,7 @@ mod lua_script_tests {
         assert_eq!(
             reader.recv(),
             Ok(Event::ProtoSubnegSend(
+                None,
                 201,
                 Bytes::copy_from_slice(&[255, 250, 86, 255, 240])
             ))
@@ -1098,7 +1145,7 @@ mod lua_script_tests {
     fn test_sending() {
         assert_events(
             "mud.send(\"message\")",
-            vec![Event::ServerInput(Line::from("message"))],
+            vec![Event::ServerInput(None, Line::from("message"))],
         );
     }
 
@@ -1458,10 +1505,10 @@ mod lua_script_tests {
             Event::Connect(Connection::new("example.com", 4000, true, false))
         );
         lua.on_mud_input(&mut Line::from("/disconnect"));
-        assert_eq!(reader.recv().unwrap(), Event::Disconnect);
+        assert_eq!(reader.recv().unwrap(), Event::CloseWorld(None));
 
         lua.on_mud_input(&mut Line::from("/reconnect"));
-        assert_eq!(reader.recv().unwrap(), Event::Reconnect);
+        assert_eq!(reader.recv().unwrap(), Event::Reconnect(None));
     }
 
     #[test]
@@ -1607,6 +1654,47 @@ mod lua_script_tests {
     }
 
     #[test]
+    fn protocol_replies_keep_source_world_and_restore_context_after_errors() {
+        let (mut lua, reader) = get_lua();
+        lua.state
+            .load(
+                r#"
+            local function reply(proto)
+                if proto == 222 then
+                    core.subneg_send(proto, {42})
+                    error("intentional callback failure")
+                end
+            end
+            core.on_protocol_enabled(reply)
+            core.on_protocol_disabled(reply)
+            core.subneg_recv(reply)
+        "#,
+            )
+            .exec()
+            .unwrap();
+        lua.proto_enabled("background", 222);
+        lua.proto_disabled("background", 222);
+        lua.proto_subneg("background", 222, &[]);
+        lua.state
+            .load("core.subneg_send(222, {43})")
+            .exec()
+            .unwrap();
+        let replies: Vec<_> = reader
+            .try_iter()
+            .filter(|event| matches!(event, Event::ProtoSubnegSend(..)))
+            .collect();
+        assert_eq!(
+            replies,
+            vec![
+                Event::ProtoSubnegSend(Some("background".into()), 222, Bytes::from_static(&[42])),
+                Event::ProtoSubnegSend(Some("background".into()), 222, Bytes::from_static(&[42])),
+                Event::ProtoSubnegSend(Some("background".into()), 222, Bytes::from_static(&[42])),
+                Event::ProtoSubnegSend(None, 222, Bytes::from_static(&[43])),
+            ]
+        );
+    }
+
+    #[test]
     fn confirm_proto_enabled() {
         let (mut lua, _reader) = get_lua();
         lua.state
@@ -1618,7 +1706,7 @@ mod lua_script_tests {
             )
             .exec()
             .unwrap();
-        lua.proto_enabled(201);
+        lua.proto_enabled("default", 201);
         assert_eq!(lua.state.globals().get::<u32>("subneg").unwrap(), 201);
     }
 
@@ -1634,7 +1722,7 @@ mod lua_script_tests {
             )
             .exec()
             .unwrap();
-        lua.proto_subneg(201, &[]);
+        lua.proto_subneg("default", 201, &[]);
         assert_eq!(lua.state.globals().get::<u32>("subneg").unwrap(), 201);
     }
 

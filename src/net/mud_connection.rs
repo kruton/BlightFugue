@@ -7,8 +7,8 @@ use std::{
     sync::{atomic::AtomicU16, atomic::Ordering},
 };
 
-use crate::net::open_tcp_stream;
 use crate::net::tls::CertificateValidation;
+use crate::net::util::open_tcp_stream_with_progress;
 
 /// MudConnection manages the TCP connection to a MUD server.
 ///
@@ -54,12 +54,13 @@ impl MudConnection {
     ///
     /// This establishes the TCP connection but does not start the event loop.
     /// Call `take_stream()` to get the stream for use with the event loop.
-    pub fn connect(
+    pub fn connect_with_progress(
         &mut self,
         host: &str,
         port: u16,
         tls: bool,
         tls_validation: CertificateValidation,
+        progress: impl FnMut(String) -> Result<()>,
     ) -> Result<()> {
         self.host = host.to_string();
         self.port = port;
@@ -72,9 +73,8 @@ impl MudConnection {
             host, port, tls, tls_validation
         );
 
-        let stream = open_tcp_stream(&self.host, self.port)?;
+        let stream = open_tcp_stream_with_progress(&self.host, self.port, progress)?;
         self.stream = Some(stream);
-        self.id = connection_id();
         Ok(())
     }
 

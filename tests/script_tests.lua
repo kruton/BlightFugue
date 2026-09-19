@@ -21,6 +21,8 @@ end)
 
 mud.input("/triggers")
 mud.input("/aliases")
+mud.input("/world")
+mud.input("/switch")
 
 mud.input("alias")
 mud.output("trigger")

@@ -17,6 +17,7 @@ pub enum TelnetMode {
 }
 
 pub struct TelnetHandler {
+    world_name: String,
     parser: Arc<Mutex<Parser>>,
     main_writer: Sender<Event>,
     output_buffer: Arc<Mutex<OutputBuffer>>,
@@ -26,11 +27,14 @@ pub struct TelnetHandler {
 }
 
 impl TelnetHandler {
-    pub fn new(session: Session) -> Self {
+    pub fn new(world_name: String, session: &Session) -> Self {
+        let worlds = session.world_manager.lock().unwrap();
+        let world = worlds.worlds.get(&world_name).unwrap();
         Self {
-            parser: session.telnet_parser,
-            main_writer: session.main_writer,
-            output_buffer: session.output_buffer,
+            world_name,
+            parser: world.telnet_parser.clone(),
+            main_writer: session.main_writer.clone(),
+            output_buffer: world.output_buffer.clone(),
             mode: TelnetMode::UnterminatedPrompt,
             will_ga: false,
             will_eor: false,
@@ -91,7 +95,9 @@ impl TelnetHandler {
                             if buffer.has_new_data() {
                                 let prompt = buffer.buffer_to_prompt(true);
                                 debug!("IAC prompt: {}", prompt);
-                                self.main_writer.send(Event::Prompt(prompt)).unwrap();
+                                self.main_writer
+                                    .send(Event::Prompt(self.world_name.clone(), prompt))
+                                    .unwrap();
                             } else {
                                 // Just flush
                                 buffer.buffer_to_prompt(true);
@@ -118,7 +124,7 @@ impl TelnetHandler {
                                 .unwrap();
                         }
                         self.main_writer
-                            .send(Event::ProtoEnabled(neg.option))
+                            .send(Event::ProtoEnabled(self.world_name.clone(), neg.option))
                             .unwrap();
                     }
                     if neg.command == cmd::WONT {
@@ -134,7 +140,7 @@ impl TelnetHandler {
                                 .unwrap();
                         }
                         self.main_writer
-                            .send(Event::ProtoDisabled(neg.option))
+                            .send(Event::ProtoDisabled(self.world_name.clone(), neg.option))
                             .unwrap();
                     }
                 }
@@ -152,14 +158,20 @@ impl TelnetHandler {
                     }
                     opt => {
                         self.main_writer
-                            .send(Event::ProtoSubnegRecv(opt, data.buffer))
+                            .send(Event::ProtoSubnegRecv(
+                                self.world_name.clone(),
+                                opt,
+                                data.buffer,
+                            ))
                             .unwrap();
                     }
                 },
                 TelnetEvents::DataSend(msg) => {
                     debug!("Telnet sending: {:?}", msg);
                     if !msg.is_empty() {
-                        self.main_writer.send(Event::ServerSend(msg)).unwrap();
+                        self.main_writer
+                            .send(Event::ServerSend(Some(self.world_name.clone()), msg))
+                            .unwrap();
                     }
                 }
                 TelnetEvents::DataReceive(msg) => {
@@ -168,7 +180,9 @@ impl TelnetHandler {
                         if let Ok(mut output_buffer) = self.output_buffer.lock() {
                             let new_lines = output_buffer.receive(&msg);
                             for line in new_lines {
-                                self.main_writer.send(Event::MudOutput(line)).unwrap();
+                                self.main_writer
+                                    .send(Event::MudOutput(self.world_name.clone(), line))
+                                    .unwrap();
                             }
                         };
                         self.handle_prompt();
@@ -185,7 +199,9 @@ impl TelnetHandler {
                 if output_buffer.len() < 500 {
                     let prompt = output_buffer.buffer_to_prompt(false);
                     debug!("END prompt: {}", prompt);
-                    self.main_writer.send(Event::Prompt(prompt)).unwrap();
+                    self.main_writer
+                        .send(Event::Prompt(self.world_name.clone(), prompt))
+                        .unwrap();
                 }
             }
         }
@@ -221,7 +237,7 @@ mod test {
     #[test]
     fn test_toggle_terminated_prompt() {
         let (session, _reader, _timer_reader) = build_session();
-        let mut th = TelnetHandler::new(session);
+        let mut th = TelnetHandler::new("default".to_string(), &session);
 
         assert_eq!(th.mode, TelnetMode::UnterminatedPrompt);
         th.toggle_ga(true);
@@ -237,7 +253,7 @@ mod test {
     #[test]
     fn test_toggle_ga_only() {
         let (session, _reader, _timer_reader) = build_session();
-        let mut th = TelnetHandler::new(session);
+        let mut th = TelnetHandler::new("default".to_string(), &session);
 
         assert_eq!(th.mode, TelnetMode::UnterminatedPrompt);
         th.toggle_ga(true);
@@ -249,7 +265,7 @@ mod test {
     #[test]
     fn test_toggle_eor_only() {
         let (session, _reader, _timer_reader) = build_session();
-        let mut th = TelnetHandler::new(session);
+        let mut th = TelnetHandler::new("default".to_string(), &session);
 
         assert_eq!(th.mode, TelnetMode::UnterminatedPrompt);
         th.toggle_eor(true);
@@ -261,7 +277,7 @@ mod test {
     #[test]
     fn test_parse_plain_text() {
         let (session, reader, _timer_reader) = build_session();
-        let mut th = TelnetHandler::new(session);
+        let mut th = TelnetHandler::new("default".to_string(), &session);
 
         let result = th.parse(b"Hello, World!");
         assert!(result.is_none());
@@ -269,10 +285,10 @@ mod test {
         // Should receive MudOutput event for the line
         let event = reader.recv().unwrap();
         match event {
-            Event::MudOutput(line) => {
+            Event::MudOutput(_, line) => {
                 assert!(line.clean_line().contains("Hello, World!"));
             }
-            Event::Prompt(_) => {
+            Event::Prompt(..) => {
                 // May receive prompt event in unterminated mode
             }
             _ => {}
@@ -282,7 +298,7 @@ mod test {
     #[test]
     fn test_handle_prompt_unterminated() {
         let (session, reader, _timer_reader) = build_session();
-        let mut th = TelnetHandler::new(session);
+        let mut th = TelnetHandler::new("default".to_string(), &session);
 
         // Put some data in the output buffer
         th.parse(b"prompt> ");
@@ -290,7 +306,7 @@ mod test {
         // Drain the reader to find the Prompt event
         let mut found_prompt = false;
         while let Ok(event) = reader.try_recv() {
-            if let Event::Prompt(_) = event {
+            if let Event::Prompt(..) = event {
                 found_prompt = true;
                 break;
             }

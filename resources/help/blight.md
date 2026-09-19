@@ -204,3 +204,14 @@ Registers a function to be called when blightmud exits
 - `callback`    The function to be called
 
 ##
+
+***blight.next_world()***
+
+***blight.previous_world()***
+
+Switch to the next or previous world in alphabetical order, wrapping at either
+end. Disconnected worlds are included so their scrollback remains accessible.
+With one world, the active world stays the same. By default, Alt-Left selects
+the previous world and Alt-Right selects the next world.
+
+These functions queue a switch, just like `blight.switch_world(name)`.

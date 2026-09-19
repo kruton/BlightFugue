@@ -177,7 +177,6 @@ alias.add("^/connect.*$", function(m)
     if #args == 2 then
         local result, server = pcall(servers.get, args[2])
         if result then
-            info(cformat("Connecting to saved server: <yellow>%s<reset>", args[2]))
             mud.connect(server.host, server.port, server.tls, server.verify_cert, args[2])
         else
             error(server)
@@ -189,7 +188,7 @@ alias.add("^/connect.*$", function(m)
         if tls ~= nil then
             mud.connect(args[2], args[3], tls, true)
         end
-    elseif #args >= 5 then
+    elseif #args == 5 then
         local tls = is_truth_string("tls", args[4], print_connect_usage)
         local verify = is_truth_string("verify", args[5], print_connect_usage)
         if tls ~= nil and verify ~= nil then
@@ -199,11 +198,41 @@ alias.add("^/connect.*$", function(m)
         print_connect_usage()
     end
 end)
-alias.add("^(:?/disconnect|/dc)$", function()
-    mud.disconnect()
+alias.add("^(:?/disconnect|/dc).*$", function(m)
+    local args = get_args(m[1])
+    if #args >= 2 then
+        mud.disconnect(args[2], true)
+    else
+        mud.disconnect(nil, true)
+    end
 end)
-alias.add("^(:?/reconnect|/rc)$", function()
-    mud.reconnect()
+alias.add("^(:?/reconnect|/rc).*$", function(m)
+    local args = get_args(m[1])
+    if #args >= 2 then
+        mud.reconnect(args[2])
+    else
+        mud.reconnect()
+    end
+end)
+
+-- World switching
+alias.add("^(?:/world|/switch).*$", function(m)
+    local args = get_args(m[1])
+    if #args >= 2 then
+        blight.switch_world(args[2])
+    else
+        info("USAGE: /world <name>  (or /switch <name>)")
+        local worlds = blight.worlds()
+        info("Worlds:")
+        for _, w in ipairs(worlds) do
+            local status = w.connected and "connected" or "disconnected"
+            local active = w.active and " (active)" or ""
+            local host = w.host or ""
+            local port = w.port or 0
+            local addr = (host ~= "" and port ~= 0) and string.format(" [%s:%s]", host, port) or ""
+            info(string.format("  - %s: %s%s%s", w.name, status, addr, active))
+        end
+    end
 end)
 
 -- Logging

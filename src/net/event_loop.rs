@@ -1,4 +1,3 @@
-use crate::event::Event;
 use crate::net::telnet::TelnetHandler;
 use crate::session::Session;
 use flate2::read::ZlibDecoder;
@@ -18,6 +17,7 @@ use std::time::Duration;
 
 /// A sender that wakes the event loop when data is sent.
 /// This eliminates the worst-case 10ms delay for outgoing data.
+#[derive(Clone)]
 pub struct WakingSender {
     sender: Sender<Option<Bytes>>,
     waker: Arc<Waker>,
@@ -169,11 +169,11 @@ impl ZlibState {
 /// The main network event loop that handles both reading and writing
 /// in a single thread using mio for non-blocking I/O.
 pub struct NetworkEventLoop {
+    world_name: String,
     poll: Poll,
     connection: ConnectionState,
     write_buffer: Vec<u8>,
     transmit_receiver: Receiver<Option<Bytes>>,
-    main_writer: Sender<Event>,
     telnet_handler: TelnetHandler,
     zlib_state: ZlibState,
     shutdown: bool,
@@ -183,6 +183,7 @@ impl NetworkEventLoop {
     /// Create a new event loop for a plain TCP connection.
     /// Returns the event loop and a waker that can be used to wake the poll.
     pub fn new_plain(
+        world_name: String,
         stream: TcpStream,
         transmit_receiver: Receiver<Option<Bytes>>,
         session: Session,
@@ -198,16 +199,15 @@ impl NetworkEventLoop {
         poll.registry()
             .register(&mut mio_stream, TCP_TOKEN, Interest::READABLE)?;
 
-        let main_writer = session.main_writer.clone();
-        let telnet_handler = TelnetHandler::new(session);
+        let telnet_handler = TelnetHandler::new(world_name.clone(), &session);
 
         Ok((
             Self {
+                world_name,
                 poll,
                 connection: ConnectionState::Plain(mio_stream),
                 write_buffer: Vec::new(),
                 transmit_receiver,
-                main_writer,
                 telnet_handler,
                 zlib_state: ZlibState::new(),
                 shutdown: false,
@@ -219,6 +219,7 @@ impl NetworkEventLoop {
     /// Create a new event loop for a TLS connection.
     /// Returns the event loop and a waker that can be used to wake the poll.
     pub fn new_tls(
+        world_name: String,
         stream: TcpStream,
         tls: ClientConnection,
         transmit_receiver: Receiver<Option<Bytes>>,
@@ -238,11 +239,11 @@ impl NetworkEventLoop {
             Interest::READABLE | Interest::WRITABLE,
         )?;
 
-        let main_writer = session.main_writer.clone();
-        let telnet_handler = TelnetHandler::new(session);
+        let telnet_handler = TelnetHandler::new(world_name.clone(), &session);
 
         Ok((
             Self {
+                world_name,
                 poll,
                 connection: ConnectionState::Tls {
                     stream: mio_stream,
@@ -250,7 +251,6 @@ impl NetworkEventLoop {
                 },
                 write_buffer: Vec::new(),
                 transmit_receiver,
-                main_writer,
                 telnet_handler,
                 zlib_state: ZlibState::new(),
                 shutdown: false,
@@ -320,11 +320,10 @@ impl NetworkEventLoop {
             }
         }
 
-        debug!("Network event loop shutting down");
-        let _ = self
-            .main_writer
-            .send(Event::Info("Connection closed".to_string()));
-        let _ = self.main_writer.send(Event::Disconnect);
+        debug!(
+            "Network event loop shutting down for world: {}",
+            self.world_name
+        );
     }
 
     /// Check the transmit channel for outgoing data

@@ -18,3 +18,6 @@ be allowed to occupy space before your custom line when applicable.
 
 - `index`   The line to print to (0 based), if it's greater then the height of your area it will always default to last line. If it's less than 0 it will default to 0.
 - `line`    The line you want to print
+
+Custom status lines belong to the active world and are restored when you switch
+back to it. A newly opened world starts with empty custom status lines.

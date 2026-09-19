@@ -108,6 +108,7 @@ impl UserData for Line {
             Ok(())
         });
         methods.add_method("source", |_, this, ()| Ok(this.inner.flags.source.clone()));
+        methods.add_method("world", |_, this, ()| Ok(this.inner.world.clone()));
         methods.add_method(
             "replacement",
             |_, this, _: ()| -> mlua::Result<Option<String>> { Ok(this.replacement.clone()) },

@@ -10,7 +10,8 @@ use crate::io::{exec, exec_args};
 
 use super::{
     constants::{
-        PROTO_DISABLED_LISTENERS_TABLE, PROTO_ENABLED_LISTENERS_TABLE, PROTO_SUBNEG_LISTENERS_TABLE,
+        PROTO_CALLBACK_WORLD, PROTO_DISABLED_LISTENERS_TABLE, PROTO_ENABLED_LISTENERS_TABLE,
+        PROTO_SUBNEG_LISTENERS_TABLE,
     },
     exec_response::ExecResponse,
 };
@@ -82,8 +83,9 @@ impl UserData for Core {
                 .map(|pair| pair.1)
                 .collect::<Bytes>();
             debug!("lua subneg: {}", String::from_utf8_lossy(&data).to_mut());
+            let world: Option<String> = ctx.named_registry_value(PROTO_CALLBACK_WORLD)?;
             this.main_writer
-                .send(Event::ProtoSubnegSend(proto, data))
+                .send(Event::ProtoSubnegSend(world, proto, data))
                 .unwrap();
             Ok(())
         });

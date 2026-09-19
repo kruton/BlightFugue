@@ -38,7 +38,7 @@ use crate::ui::{spawn_input_thread, UiWrapper, UserInterface};
 use event::EventHandler;
 use getopts::Matches;
 use model::{Connection, Settings, CONFIRM_QUIT, LOGGING_ENABLED, SAVE_HISTORY};
-use net::{check_latest_version, WakingSender};
+use net::check_latest_version;
 
 pub const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), env!("GIT_DESCRIBE"));
 pub const PROJECT_NAME: &str = env!("CARGO_PKG_NAME");
@@ -259,7 +259,6 @@ fn handle_config(main_writer: &Sender<Event>, rt: &RuntimeConfig) {
 }
 
 fn run(main_thread_read: Receiver<Event>, mut session: Session, rt: RuntimeConfig) -> Result<()> {
-    let mut transmit_writer: Option<WakingSender> = None;
     let help_handler = HelpHandler::new(session.main_writer.clone());
     let mut event_handler = EventHandler::from(&session);
 
@@ -364,24 +363,23 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
                         .unwrap();
                 }
             }
-            Event::ServerSend(_)
-            | Event::ServerInput(_)
+            Event::ServerSend(_, _)
+            | Event::ServerInput(_, _)
             | Event::Connect(_)
-            | Event::Connected(_)
-            | Event::ConnectionFailed
-            | Event::Reconnect
-            | Event::Disconnect => {
-                event_handler.handle_server_events(
-                    event.clone(),
-                    &mut screen,
-                    &mut transmit_writer,
-                )?;
+            | Event::Connected(_, _)
+            | Event::ConnectionFailed(_, _, _)
+            | Event::Disconnected(_, _)
+            | Event::CloseWorld(_)
+            | Event::Reconnect(_)
+            | Event::Disconnect(_) => {
+                event_handler.handle_server_events(event.clone(), &mut screen)?;
             }
-            Event::MudOutput(_)
+            Event::MudOutput(_, _)
             | Event::Output(_)
-            | Event::Prompt(_)
+            | Event::Prompt(_, _)
             | Event::Error(_)
             | Event::Info(_)
+            | Event::WorldInfo(_, _, _)
             | Event::AddTag(_)
             | Event::RemoveTag(_)
             | Event::ClearTags
@@ -389,7 +387,9 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
             | Event::UserInputBuffer(_, _)
             | Event::UserInputCursor(_)
             | Event::SetPromptMask(_)
-            | Event::ClearPromptMask => {
+            | Event::ClearPromptMask
+            | Event::SwitchWorld(_)
+            | Event::CycleWorld(_) => {
                 //tts_ctrl.handle_events(event.clone());
                 event_handler.handle_output_events(event, &mut screen)?;
             }
@@ -448,58 +448,84 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
                 session.stop_logging();
             }
             Event::EnableProto(proto) => {
-                if let Ok(mut parser) = session.telnet_parser.lock() {
-                    parser.options.support(proto);
-                    if session.connected() {
+                let parser_arc = session.active_world_parser();
+                let is_connected = session.connected(None);
+                {
+                    let mut worlds = session.world_manager.lock().unwrap();
+                    worlds.enable_proto(proto);
+                }
+                if let Ok(mut parser) = parser_arc.lock() {
+                    if is_connected {
                         if let Some(TelnetEvents::DataSend(data)) = parser._do(proto) {
-                            session.main_writer.send(Event::ServerSend(data)).unwrap();
+                            let world_name = session.active_world_name();
+                            session
+                                .main_writer
+                                .send(Event::ServerSend(Some(world_name), data))
+                                .unwrap();
                         }
                     }
-                }
+                };
             }
             Event::DisableProto(proto) => {
-                if let Ok(mut parser) = session.telnet_parser.lock() {
-                    let mut opt = parser.options.get_option(proto);
-                    opt.local = false;
-                    opt.remote = false;
-                    parser.options.set_option(proto, opt);
-                    if session.connected() {
+                let parser_arc = session.active_world_parser();
+                let is_connected = session.connected(None);
+                {
+                    let mut worlds = session.world_manager.lock().unwrap();
+                    worlds.disable_proto(proto);
+                }
+                if let Ok(mut parser) = parser_arc.lock() {
+                    if is_connected {
                         if let Some(TelnetEvents::DataSend(data)) = parser._dont(proto) {
-                            session.main_writer.send(Event::ServerSend(data)).unwrap();
+                            let world_name = session.active_world_name();
+                            session
+                                .main_writer
+                                .send(Event::ServerSend(Some(world_name), data))
+                                .unwrap();
                         }
                     }
-                }
+                };
             }
-            Event::ProtoDisabled(proto) => {
+            Event::ProtoDisabled(world, proto) => {
                 if let Ok(mut lua) = session.lua_script.lock() {
-                    lua.proto_disabled(proto);
+                    lua.proto_disabled(&world, proto);
                     lua.get_output_lines().iter().for_each(|l| {
                         screen.print_output(l);
                     });
                 }
             }
-            Event::ProtoEnabled(proto) => {
+            Event::ProtoEnabled(world, proto) => {
                 if let Ok(mut lua) = session.lua_script.lock() {
-                    lua.proto_enabled(proto);
+                    lua.proto_enabled(&world, proto);
                     lua.get_output_lines().iter().for_each(|l| {
                         screen.print_output(l);
                     });
                 }
             }
-            Event::ProtoSubnegRecv(proto, data) => {
+            Event::ProtoSubnegRecv(world, proto, data) => {
                 if let Ok(mut script) = session.lua_script.lock() {
-                    script.proto_subneg(proto, &data);
+                    script.proto_subneg(&world, proto, &data);
                     script.get_output_lines().iter().for_each(|l| {
                         screen.print_output(l);
                     });
                 }
             }
-            Event::ProtoSubnegSend(proto, data) => {
-                if let Ok(mut parser) = session.telnet_parser.lock() {
+            Event::ProtoSubnegSend(world, proto, data) => {
+                let (world_name, parser_arc) = {
+                    let worlds = session.world_manager.lock().unwrap();
+                    let target = world.unwrap_or_else(|| worlds.active_world.clone());
+                    let Some(world) = worlds.worlds.get(&target) else {
+                        continue;
+                    };
+                    (target, world.telnet_parser.clone())
+                };
+                if let Ok(mut parser) = parser_arc.lock() {
                     if let Some(TelnetEvents::DataSend(data)) = parser.subnegotiation(proto, data) {
-                        session.main_writer.send(Event::ServerSend(data)).unwrap();
+                        session
+                            .main_writer
+                            .send(Event::ServerSend(Some(world_name), data))
+                            .unwrap();
                     }
-                }
+                };
             }
             Event::ScrollLock(_)
             | Event::ScrollUp
@@ -638,7 +664,7 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
                 } else if let QuitMethod::Error(error) = method {
                     quit_error = Some(error);
                 }
-                session.try_disconnect();
+                session.try_disconnect(None);
                 break;
             }
             Event::QuitConfirmTimeout => {

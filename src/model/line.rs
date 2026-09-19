@@ -69,13 +69,16 @@ pub struct Line {
     clean_utf8: bool,
     pub tag: Tag,
     pub flags: Flags,
+    pub world: Option<String>,
 }
 
 impl Eq for Line {}
 
 impl PartialEq for Line {
     fn eq(&self, other: &Self) -> bool {
-        self.content == other.content && self.clean_content == other.clean_content
+        self.content == other.content
+            && self.clean_content == other.clean_content
+            && self.world == other.world
     }
 }
 
@@ -203,6 +206,7 @@ impl From<&Line> for Line {
             clean_utf8: line.clean_utf8,
             tag: line.tag.clone(),
             flags: line.flags.clone(),
+            world: line.world.clone(),
         }
     }
 }
@@ -219,6 +223,7 @@ impl From<&str> for Line {
                 screen_clear,
                 ..Flags::default()
             },
+            world: None,
         }
     }
 }
@@ -235,6 +240,7 @@ impl From<String> for Line {
                 screen_clear,
                 ..Flags::default()
             },
+            world: None,
         }
     }
 }
@@ -251,6 +257,7 @@ impl From<&String> for Line {
                 screen_clear,
                 ..Flags::default()
             },
+            world: None,
         }
     }
 }
@@ -274,6 +281,7 @@ impl From<&[u8]> for Line {
                 screen_clear,
                 ..Flags::default()
             },
+            world: None,
         }
     }
 }
@@ -298,6 +306,7 @@ impl From<&Vec<u8>> for Line {
                 screen_clear,
                 ..Flags::default()
             },
+            world: None,
         }
     }
 }

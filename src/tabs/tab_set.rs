@@ -276,6 +276,64 @@ impl TabSet {
         Ok(())
     }
 
+    pub fn stash_active_history(&mut self, history: History) {
+        self.tabs[self.active].history = Some(history);
+    }
+
+    pub fn take_active_history(&mut self) -> History {
+        self.tabs[self.active].unread = 0;
+        self.tabs[self.active]
+            .history
+            .take()
+            .unwrap_or_else(History::new)
+    }
+
+    pub fn route_background(&mut self, line: &Line) {
+        let clean = line.clean_line();
+        let mut any_gag_main = false;
+        let mut active_matches = false;
+        let mut inactive_matched: Vec<usize> = Vec::new();
+        for (i, tab) in self.tabs.iter().enumerate() {
+            if tab.name == MAIN_TAB {
+                continue;
+            }
+            if tab.matches(clean) {
+                if tab.gag_main {
+                    any_gag_main = true;
+                }
+                if i == self.active {
+                    active_matches = true;
+                } else {
+                    inactive_matched.push(i);
+                }
+            }
+        }
+
+        let main_receives = !any_gag_main;
+        let main_idx = 0;
+
+        for i in inactive_matched {
+            if let Some(hist) = self.tabs[i].history.as_mut() {
+                hist.append_line(line.clone());
+            }
+            self.tabs[i].unread = self.tabs[i].unread.saturating_add(1);
+        }
+
+        if active_matches && self.active != main_idx {
+            if let Some(hist) = self.tabs[self.active].history.as_mut() {
+                hist.append_line(line.clone());
+            }
+            self.tabs[self.active].unread = self.tabs[self.active].unread.saturating_add(1);
+        }
+
+        if main_receives {
+            if let Some(hist) = self.tabs[main_idx].history.as_mut() {
+                hist.append_line(line.clone());
+            }
+            self.tabs[main_idx].unread = self.tabs[main_idx].unread.saturating_add(1);
+        }
+    }
+
     /// Remove a tab by name. `main` is reserved and cannot be removed.
     ///
     /// The caller MUST ensure the tab is not the active one before calling —

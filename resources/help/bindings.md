@@ -83,6 +83,10 @@ bind("ctrl-h", "delete")
 bind("ctrl-k", "delete_to_end")
 bind("ctrl-u", "delete_from_start")
 
+-- World navigation
+blight.bind("alt-left", blight.previous_world)
+blight.bind("alt-right", blight.next_world)
+
 -- Scrolling
 bind("home", "scroll_top")
 bind("end", "scroll_bottom")
