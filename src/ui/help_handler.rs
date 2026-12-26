@@ -25,7 +25,10 @@ impl HelpHandler {
     pub fn show_help(&self, file: &str, lock: bool) -> Result<()> {
         debug!("Drawing help file: {}", file);
         if lock {
-            self.writer.send(Event::ScrollLock(true))?;
+            self.writer.send(Event::Scoped(
+                crate::session::CONSOLE.into(),
+                Box::new(Event::ScrollLock(true)),
+            ))?;
         }
         if let Some(line) = self.parse_helpfile(file) {
             self.writer.send(Event::Output(line)).unwrap();
@@ -37,7 +40,10 @@ impl HelpHandler {
                 .unwrap();
         }
         if lock {
-            self.writer.send(Event::ScrollLock(false))?;
+            self.writer.send(Event::Scoped(
+                crate::session::CONSOLE.into(),
+                Box::new(Event::ScrollLock(false)),
+            ))?;
         }
         Ok(())
     }
@@ -233,6 +239,7 @@ fn load_files() -> HashMap<&'static str, &'static str> {
         "plugin" => "plugin.md",
         "plugin_developer" => "plugin_developer.md",
         "servers" => "servers.md",
+        "worlds" => "worlds.md",
         "search" => "search.md",
         "scrolling" => "scrolling.md",
         "ttype" => "ttype.md",

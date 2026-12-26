@@ -23,14 +23,14 @@ impl UserData for Handler {
         methods.add_function("add", |ctx, (url, with_submodules): (String, bool)| {
             let backend: Backend = ctx.named_registry_value(BACKEND)?;
             let writer = backend.writer;
-            add_plugin(writer, &url, with_submodules);
+            add_plugin(writer.raw, &url, with_submodules);
             Ok(())
         });
         methods.add_function(
             "load",
             |ctx, name: String| -> mlua::Result<(bool, String)> {
                 let backend: Backend = ctx.named_registry_value(BACKEND)?;
-                if let Err(err) = load_plugin(&name, &backend.writer) {
+                if let Err(err) = load_plugin(&name, &backend.writer.raw) {
                     Ok((false, err.to_string()))
                 } else {
                     Ok((true, String::new()))
@@ -53,7 +53,7 @@ impl UserData for Handler {
         methods.add_function("update", |ctx, name: String| {
             let backend: Backend = ctx.named_registry_value(BACKEND)?;
             let writer = backend.writer;
-            update_plugin(writer, &name);
+            update_plugin(writer.raw, &name);
             Ok(())
         });
         methods.add_function("enable", |_, name: String| {

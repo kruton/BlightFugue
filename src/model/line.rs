@@ -1,3 +1,4 @@
+static NEXT_LINE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 use log::error;
 use std::fmt;
 use strip_ansi_escapes::strip as strip_ansi;
@@ -64,6 +65,8 @@ pub struct Flags {
 
 #[derive(Debug, Clone)]
 pub struct Line {
+    pub(crate) id: u64,
+    pub(crate) owner: Option<(u64, u64)>,
     content: String,
     clean_content: String,
     clean_utf8: bool,
@@ -201,6 +204,8 @@ impl fmt::Display for Line {
 impl From<&Line> for Line {
     fn from(line: &Line) -> Self {
         Self {
+            id: NEXT_LINE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            owner: None,
             content: line.content.clone(),
             clean_content: line.clean_content.clone(),
             clean_utf8: line.clean_utf8,
@@ -215,6 +220,8 @@ impl From<&str> for Line {
     fn from(line: &str) -> Self {
         let (content, clean_content, clean_utf8, screen_clear) = get_content_from(line);
         Self {
+            id: NEXT_LINE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            owner: None,
             content,
             clean_content,
             clean_utf8,
@@ -232,6 +239,8 @@ impl From<String> for Line {
     fn from(line: String) -> Self {
         let (content, clean_content, clean_utf8, screen_clear) = get_content_from(&line);
         Self {
+            id: NEXT_LINE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            owner: None,
             content,
             clean_content,
             clean_utf8,
@@ -249,6 +258,8 @@ impl From<&String> for Line {
     fn from(line: &String) -> Self {
         let (content, clean_content, clean_utf8, screen_clear) = get_content_from(line);
         Self {
+            id: NEXT_LINE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            owner: None,
             content,
             clean_content,
             clean_utf8,
@@ -273,6 +284,8 @@ impl From<&[u8]> for Line {
 
         let (content, clean_content, clean_utf8, screen_clear) = get_content_from(&line);
         Self {
+            id: NEXT_LINE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            owner: None,
             content,
             clean_content,
             clean_utf8,
@@ -298,6 +311,8 @@ impl From<&Vec<u8>> for Line {
 
         let (content, clean_content, _, screen_clear) = get_content_from(&line);
         Self {
+            id: NEXT_LINE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            owner: None,
             content,
             clean_content,
             clean_utf8,

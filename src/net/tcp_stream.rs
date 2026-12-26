@@ -31,7 +31,7 @@ pub fn spawn_connect_thread(
 /// the event loop when data is sent, eliminating the worst-case 10ms poll timeout delay.
 pub fn spawn_network_thread(
     world_name: String,
-    id: u16,
+    id: u64,
     session: Session,
     stream: TcpStream,
     tls: bool,
@@ -53,6 +53,11 @@ pub fn spawn_network_thread(
                     Ok(conn) => conn,
                     Err(e) => {
                         error!("Failed to create TLS connection: {}", e);
+                        let _ = session.main_writer.send(Event::Network(
+                            world_name.clone(),
+                            id,
+                            Box::new(Event::RetryBlocked(e.to_string())),
+                        ));
                         let _ = session.main_writer.send(Event::WorldInfo(
                             world_name.clone(),
                             id,
@@ -79,6 +84,11 @@ pub fn spawn_network_thread(
                     }
                     Err(e) => {
                         error!("Failed to create TLS event loop: {}", e);
+                        let _ = session.main_writer.send(Event::Network(
+                            world_name.clone(),
+                            id,
+                            Box::new(Event::RetryBlocked(e.to_string())),
+                        ));
                         let _ = session.main_writer.send(Event::WorldInfo(
                             world_name.clone(),
                             id,
@@ -104,6 +114,11 @@ pub fn spawn_network_thread(
                     }
                     Err(e) => {
                         error!("Failed to create event loop: {}", e);
+                        let _ = session.main_writer.send(Event::Network(
+                            world_name.clone(),
+                            id,
+                            Box::new(Event::RetryBlocked(e.to_string())),
+                        ));
                         let _ = session.main_writer.send(Event::WorldInfo(
                             world_name.clone(),
                             id,
@@ -118,6 +133,13 @@ pub fn spawn_network_thread(
             };
 
             event_loop.run();
+            if let Some(error) = event_loop.fatal_error.take() {
+                let _ = session.main_writer.send(Event::Network(
+                    world_name.clone(),
+                    id,
+                    Box::new(Event::RetryBlocked(error)),
+                ));
+            }
             let _ = session
                 .main_writer
                 .send(Event::Disconnected(world_name, id));

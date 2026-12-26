@@ -1,0 +1,126 @@
+"""Run after cargo build. Requires tmux and Python 3."""
+
+import os
+import select
+import socket
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+
+
+def tmux(*args):
+    return subprocess.check_output(
+        ["tmux", "-L", f"blight-worlds-{os.getpid()}", *args], text=True
+    )
+
+
+def server():
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen()
+    listener.settimeout(5)
+    return listener
+
+
+def wait_for(text, *, input_line=False):
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        screen = tmux("capture-pane", "-p")
+        if (screen.splitlines()[-1] == text if input_line else text in screen):
+            return
+        time.sleep(0.05)
+    raise AssertionError(f"Missing {text!r} in terminal output\n{screen}")
+
+
+def expect_silence(*peers):
+    readable, _, _ = select.select(peers, [], [], 0.2)
+    for peer in readable:
+        raise AssertionError(
+            f"Unexpected data on {peer.getsockname()}: {peer.recv(1024)!r}"
+        )
+
+
+def expect_command(peer, command):
+    with peer.makefile("rb", buffering=0) as replies:
+        received = replies.readline()
+    expected = (command + "\r\n").encode()
+    if received != expected:
+        raise AssertionError(
+            f"{peer.getsockname()} received {received!r}, expected {expected!r}"
+        )
+
+
+def exercise(first, second):
+    a = f"127.0.0.1:{first.getsockname()[1]}"
+    b = f"127.0.0.1:{second.getsockname()[1]}"
+    wait_for("[console]")
+    tmux("send-keys", "/world " + a.replace(":", " "), "Enter")
+    with first.accept()[0] as first_peer:
+        first_peer.settimeout(5)
+        wait_for(f"[{a} connected]")
+        tmux("send-keys", "/connect -b " + b.replace(":", " "), "Enter")
+        with second.accept()[0] as peer:
+            peer.settimeout(5)
+            peer.sendall(b"background-text\r\n")
+            wait_for(f"{b} connected +")
+            wait_for(f"[{a} connected]")
+            draft_a, draft_b = "say hello", "look north"
+            tmux("send-keys", draft_a)
+            wait_for(draft_a, input_line=True)
+            tmux("send-keys", "M-w")
+            wait_for(f"[{b} connected]")
+            wait_for("background-text")
+            peer.sendall(b"live-after-switch\r\n")
+            wait_for("live-after-switch")
+            tmux("send-keys", draft_b)
+            wait_for(draft_b, input_line=True)
+            tmux("send-keys", "M-Left")
+            wait_for(f"[{a} connected]")
+            wait_for(draft_a, input_line=True)
+            expect_silence(first_peer, peer)
+            tmux("send-keys", "Enter")
+            expect_command(first_peer, draft_a)
+            expect_silence(first_peer, peer)
+            tmux("send-keys", "M-Right")
+            wait_for(f"[{b} connected]")
+            wait_for(draft_b, input_line=True)
+            tmux("send-keys", "Enter")
+            expect_command(peer, draft_b)
+            expect_silence(first_peer, peer)
+            tmux("send-keys", "M-Left")
+            wait_for(f"[{a} connected]")
+            tmux("send-keys", f"/send -w{b} test", "Enter")
+            expect_command(peer, "test")
+            tmux("send-keys", "/bg", "Enter")
+            wait_for("[console]")
+            tmux("send-keys", f"/fg {a}", "Enter")
+            wait_for(f"[{a} connected]")
+            tmux("send-keys", "/listsockets", "Enter")
+            wait_for("unread")
+            tmux("send-keys", "/lua script.reset()", "Enter")
+            wait_for("Done")
+            tmux("send-keys", f"/fg {b}", "Enter")
+            wait_for(f"[{b} connected]")
+            tmux("send-keys", "/probe", "Enter")
+            wait_for(f"loaded twice in {b}")
+
+
+if __name__ == "__main__":
+    os.chdir(Path(__file__).resolve().parents[1])
+    with tempfile.NamedTemporaryFile(suffix=".lua") as script, server() as a, server() as b:
+        script.write(b"""
+            if store.session_read("loaded") then
+                alias.add("^/probe$", function()
+                    print("loaded twice in " .. blight.current_world())
+                end)
+            end
+            store.session_write("loaded", "yes")
+        """)
+        script.flush()
+        tmux("new-session", "-d", "-x", "130", "-y", "38",
+             "target/debug/blightmud", "--no-update-check", "-s", script.name)
+        try:
+            exercise(a, b)
+        finally:
+            tmux("kill-server")

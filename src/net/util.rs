@@ -37,7 +37,7 @@ fn stream_with_options(host: &str, port: u16, keepalive: bool) -> Result<TcpStre
     stream_with_progress(host, port, keepalive, &mut |_| Ok(()))
 }
 
-fn stream_with_progress(
+pub(crate) fn stream_with_progress(
     host: &str,
     port: u16,
     keepalive: bool,

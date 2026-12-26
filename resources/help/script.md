@@ -5,7 +5,7 @@ Exposes methods to load and reset lua code in blightmud.
 ##
 
 ***script.load(file)***
-Loads a script file. You can also use the regular `require` command for this.
+Loads a script file in the calling context. For a specific destination use `blight.with_world("home", function() script.load(path) end)`. You can also use the regular `require` command for this.
 
 - `file`  The filename of the script to load.
  
@@ -29,7 +29,7 @@ paths.
 ##
 
 ***script.reset()***
-Resets the script engine, clearing the entire Lua environment.
+Reloads the shared Lua environment, global configuration, and all open associated world scripts. The startup files in the configuration directory (or the file passed with `--script`) run again. Connections, scrollback, drafts, and session storage are preserved.
 
 ##
 
@@ -38,10 +38,11 @@ Register a callback that will be triggered right before a `script.reset()` execu
 
 - `cb`  The callback function to trigger
 
+***script.reload_world(world)***
+Clears and reloads only the selected associated script and its owned registrations. Other worlds and connections keep running.
+
 ## Tips and tricks
 
 - Try to create one *main* lua script which you load using `script.load()`.
   Additional files can be included through this file using `require`.
-- Leverage `mud.on_connect()` and `mud.on_disconnect()` to load the right
-  scripts for the right mud and to `script.reset()` when disconnecting
-  (switching).
+- Associate files with saved definitions using `servers.set_options(name, {script=path})`. They load before connecting and retain ownership across disconnects.

@@ -190,6 +190,7 @@ function ExecResponse:stderr() end
 ---@field port integer
 ---@field tls boolean
 ---@field verify_cert boolean
+---@field options WorldOptions
 
 --------------------------------------------------------------------------------
 -- Socket ----------------------------------------------------------------------
@@ -223,10 +224,10 @@ function BlightLib.output(...) end
 function BlightLib.terminal_dimensions() end
 
 
----Cycles forward through worlds alphabetically, wrapping at the end.
+---Cycles forward through buffers in opening order, including the console, wrapping at the end.
 function BlightLib.next_world() end
 
----Cycles backward through worlds alphabetically, wrapping at the start.
+---Cycles backward through buffers in opening order, including the console, wrapping at the start.
 function BlightLib.previous_world() end
 
 ---Binds a key sequence to a callback function.
@@ -240,7 +241,8 @@ function BlightLib.previous_world() end
 ---Note: `ctrl-c` and `ctrl-l` cannot be rebound.
 ---@param key string
 ---@param callback fun()
-function BlightLib.bind(key, callback) end
+---@param options? ScopeOptions
+function BlightLib.bind(key, callback, options) end
 
 ---Removes the binding for the given key sequence.
 ---@param key string
@@ -454,7 +456,8 @@ function BlightLib.data_dir() end
 
 ---Registers a callback invoked when the application is about to quit.
 ---@param callback fun()
-function BlightLib.on_quit(callback) end
+---@param options? ScopeOptions
+function BlightLib.on_quit(callback, options) end
 
 ---Registers a tab-completion callback.
 ---The callback receives the current prompt text and should return an array of
@@ -462,11 +465,13 @@ function BlightLib.on_quit(callback) end
 ---An optional second return value `lock: boolean` prevents subsequent
 ---completions from running (default false).
 ---@param callback fun(input: string): string[]|nil, boolean|nil
-function BlightLib.on_complete(callback) end
+---@param options? ScopeOptions
+function BlightLib.on_complete(callback, options) end
 
 ---Registers a callback invoked when the terminal dimensions change.
 ---@param callback fun(width: integer, height: integer)
-function BlightLib.on_dimensions_change(callback) end
+---@param options? ScopeOptions
+function BlightLib.on_dimensions_change(callback, options) end
 
 ---Quits the application.
 function BlightLib.quit() end
@@ -493,6 +498,7 @@ blight = {}
 
 ---Options table for mud.send().
 ---@class MudSendOptions
+---@field world? string Destination selector.
 ---@field gag? boolean      Suppress the echoed line in the output buffer.
 ---@field skip_log? boolean Do not write this line to the log.
 
@@ -503,12 +509,14 @@ MudLib = {}
 ---Registers a callback that receives every line of MUD output.
 ---The line object must be returned at the end of the callback.
 ---@param callback fun(line: Line): Line
-function MudLib.add_output_listener(callback) end
+---@param options? ScopeOptions
+function MudLib.add_output_listener(callback, options) end
 
 ---Registers a callback that receives every line of user input.
 ---The line object must be returned at the end of the callback.
 ---@param callback fun(line: Line): Line
-function MudLib.add_input_listener(callback) end
+---@param options? ScopeOptions
+function MudLib.add_input_listener(callback, options) end
 
 ---Injects a line into the MUD output buffer (shown locally, not sent to server).
 ---@param msg string
@@ -520,45 +528,58 @@ function MudLib.output(msg) end
 ---@param tls? boolean         Use TLS (default: false).
 ---@param verify_cert? boolean Verify the TLS certificate (default: true when tls=true).
 ---@param name? string         Server name for identification in callbacks.
-function MudLib.connect(host, port, tls, verify_cert, name) end
+---@param options? ConnectOptions
+function MudLib.connect(host, port, tls, verify_cert, name, options) end
 
 ---Disconnects from the current MUD server.
----@param world? string World name; defaults to the active world.
+---@param world? string Defaults to the current world.
 ---@param close? boolean Close after disconnect if read; always close if already disconnected.
 function MudLib.disconnect(world, close) end
 
 ---Reconnects to the last MUD server.
-function MudLib.reconnect() end
+---@param world? string
+function MudLib.reconnect(world) end
 
 ---Sends a text command to the MUD server.
 ---@param msg string
 ---@param options? MudSendOptions
 function MudLib.send(msg, options) end
 
+---@param world string
+---@param msg string
+---@param options? MudSendOptions
+function MudLib.send_to(world, msg, options) end
+
 ---Sends raw bytes to the MUD server.
 ---@param bytes integer[]
-function MudLib.send_bytes(bytes) end
+---@param world? string
+function MudLib.send_bytes(bytes, world) end
 
 ---Sends a line as if typed by the user (triggers alias processing).
 ---@param line string
-function MudLib.input(line) end
+---@param world? string
+function MudLib.input(line, world) end
 
 ---Registers a callback invoked when a connection is established.
 ---The callback receives the host string, port number, and a ConnectionInfo object.
 ---@param callback fun(host: string, port: integer, info: ConnectionInfo)
-function MudLib.on_connect(callback) end
+---@param options? ScopeOptions
+function MudLib.on_connect(callback, options) end
 
 ---Registers a callback invoked when the connection is closed.
 ---@param callback fun()
-function MudLib.on_disconnect(callback) end
+---@param options? ScopeOptions
+function MudLib.on_disconnect(callback, options) end
 
 ---Registers a callback invoked when a connection attempt fails.
 ---@param callback fun()
-function MudLib.on_connect_failed(callback) end
+---@param options? ScopeOptions
+function MudLib.on_connect_failed(callback, options) end
 
 ---Returns true if currently connected to a MUD server.
 ---@return boolean
-function MudLib.is_connected() end
+---@param world? string
+function MudLib.is_connected(world) end
 
 ---Tags the current connection with a string label (shown in the top bar).
 ---@param tag string
@@ -588,7 +609,8 @@ TimerLib = {}
 ---@param count integer     Number of firings (0 = infinite).
 ---@param callback fun()
 ---@return integer
-function TimerLib.add(duration, count, callback) end
+---@param options? ScopeOptions
+function TimerLib.add(duration, count, callback, options) end
 
 ---Returns the IDs of all active user-mode timers.
 ---@return integer[]
@@ -603,7 +625,8 @@ function TimerLib.remove(id) end
 
 ---Registers a callback invoked on every timer tick (~100 ms).
 ---@param callback fun(millis: integer)
-function TimerLib.on_tick(callback) end
+---@param options? ScopeOptions
+function TimerLib.on_tick(callback, options) end
 
 ---@type TimerLib
 timer = {}
@@ -626,15 +649,18 @@ function CoreLib.disable_protocol(proto) end
 
 ---Registers a callback invoked when a protocol is enabled.
 ---@param callback fun(proto: integer)
-function CoreLib.on_protocol_enabled(callback) end
+---@param options? ScopeOptions
+function CoreLib.on_protocol_enabled(callback, options) end
 
 ---Registers a callback invoked when a protocol is disabled.
 ---@param callback fun(proto: integer)
-function CoreLib.on_protocol_disabled(callback) end
+---@param options? ScopeOptions
+function CoreLib.on_protocol_disabled(callback, options) end
 
 ---Registers a callback that receives telnet sub-negotiation data.
 ---@param callback fun(proto: integer, data: integer[])
-function CoreLib.subneg_recv(callback) end
+---@param options? ScopeOptions
+function CoreLib.subneg_recv(callback, options) end
 
 ---Sends a telnet sub-negotiation packet.
 ---@param proto integer
@@ -676,7 +702,8 @@ function ScriptLib.reset() end
 
 ---Registers a callback invoked when the script environment is reset.
 ---@param callback fun()
-function ScriptLib.on_reset(callback) end
+---@param options? ScopeOptions
+function ScriptLib.on_reset(callback, options) end
 
 ---@type ScriptLib
 script = {}
@@ -707,7 +734,8 @@ function PromptLib.set_cursor_pos(pos) end
 
 ---Registers a callback invoked on every prompt input change.
 ---@param callback fun()
-function PromptLib.add_prompt_listener(callback) end
+---@param options? ScopeOptions
+function PromptLib.add_prompt_listener(callback, options) end
 
 ---@type PromptLib
 prompt = {}
@@ -813,7 +841,8 @@ ServersLib = {}
 ---@param port integer
 ---@param tls boolean
 ---@param verify_cert? boolean  Defaults to false.
-function ServersLib.add(name, host, port, tls, verify_cert) end
+---@param options? WorldOptions
+function ServersLib.add(name, host, port, tls, verify_cert, options) end
 
 ---Removes a saved server entry by name.
 ---@param name string
@@ -990,7 +1019,8 @@ FsLib = {}
 ---The monitor has a 5-second de-bounce.
 ---@param path string
 ---@param callback fun(event: FSEvent)
-function FsLib.monitor(path, callback) end
+---@param options? ScopeOptions
+function FsLib.monitor(path, callback, options) end
 
 ---@type FsLib
 fs = {}
@@ -1404,6 +1434,8 @@ alias = {}
 
 ---Options table for Trigger.new().
 ---@class TriggerOptions
+---@field world? string
+---@field scope? 'global'
 ---@field gag? boolean     Gag (hide) the matching line.
 ---@field raw? boolean     Match against the raw ANSI line instead of clean text.
 ---@field prompt? boolean  Match against prompt lines instead of output lines.
@@ -1698,3 +1730,84 @@ BG_BMAGENTA = "\x1b[105m"
 BG_BCYAN = "\x1b[106m"
 ---@type string
 BG_BWHITE = "\x1b[107m"
+
+---@class ScopeOptions
+---@field scope? 'global'
+---@field world? string
+
+---@class WorldOptions
+---@field script? string
+---@field reconnect? boolean
+---@field codec? string
+---@field protocols? integer[]
+---@field notifications? 'visual'|'first-activity'|'speech'
+---@field settings? table<string, boolean>
+
+---@class ConnectOptions: WorldOptions
+---@field background? boolean Keep the foreground unchanged. Defaults to the caller's background state.
+
+---@class WorldInfo
+---@field host string
+---@field port integer
+---@field tls boolean
+---@field name string
+---@field id integer Stable buffer ID, distinct from connection attempts.
+---@field stored_server_name? string
+---@field active boolean
+---@field connected boolean
+---@field pending boolean
+---@field retrying boolean
+---@field unread integer
+
+---@return string|nil
+function BlightLib.active_world() end
+---@return string|nil
+function BlightLib.current_world() end
+---@return WorldInfo[]
+function BlightLib.worlds() end
+---@param world string Runtime selector or ID as a string.
+function BlightLib.switch_world(world) end
+function BlightLib.show_console() end
+function BlightLib.next_activity() end
+---@param world string|nil
+---@param callback fun():any
+---@return any
+function BlightLib.with_world(world, callback) end
+---Run in the displayed buffer, restoring the calling world afterwards.
+---@param callback fun():any
+---@return any
+function BlightLib.with_foreground(callback) end
+---@return string|nil
+function BlightLib.callback_world() end
+---@param world? string
+---@return boolean
+function BlightLib.is_connected(world) end
+---@param world? string
+function ScriptLib.reload_world(world) end
+---@param name string
+---@param options WorldOptions
+function ServersLib.set_options(name, options) end
+---@param name string
+---@param background? boolean
+function ServersLib.connect(name, background) end
+---@param name string Open buffer selector or saved server name.
+---@param background? boolean
+function ServersLib.open_world(name, background) end
+---@param key string
+---@return string|nil
+function StoreLib.world_read(key) end
+---@param key string
+---@param value string
+function StoreLib.world_write(key, value) end
+---@param key string
+---@return string|nil
+function StoreLib.world_disk_read(key) end
+---@param key string
+---@param value string
+function StoreLib.world_disk_write(key, value) end
+function HistoryLib.previous_global_command() end
+function HistoryLib.next_global_command() end
+---@param callback function
+---@param ... any
+---@return Task
+function TaskModule.spawn_global(callback, ...) end

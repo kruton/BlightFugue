@@ -12,7 +12,7 @@ mod.Alias = {}
 local Alias = mod.Alias
 Alias.__index = Alias
 
-function Alias.new(re, callback)
+function Alias.new(re, callback, options)
     local ret = setmetatable({}, Alias)
 
     if regex.is_regex(re) then
@@ -20,6 +20,8 @@ function Alias.new(re, callback)
     else
         ret.regex = regex.new(re)
     end
+    options = options or {}
+    ret.world = _scope and _scope.owner(options) or (options.scope ~= "global" and (options.world or blight.callback_world())) or nil
     ret.callback = callback
     ret.enabled = true
     ret.id = next_id
@@ -49,7 +51,7 @@ function Alias:is_enabled()
 end
 
 function Alias:check_line(line)
-    if not self.enabled then
+    if not self.enabled or (self.world and self.world ~= blight.current_world()) then
         return
     end
     local str = line:line()
@@ -88,12 +90,12 @@ function AliasGroup.new(id)
     return ret
 end
 
-function AliasGroup:add(regex_or_alias, callback)
+function AliasGroup:add(regex_or_alias, callback, options)
     local alias
     if Alias.is_alias(regex_or_alias) then
         alias = regex_or_alias
     else
-        alias = Alias.new(regex_or_alias, callback)
+        alias = Alias.new(regex_or_alias, callback, options)
     end
     self.aliases[alias.id] = alias
     return alias
@@ -168,8 +170,8 @@ local function get_alias_groups()
     return user_alias_groups
 end
 
-function mod.add(regex, callback)
-    return get_alias_groups()[1]:add(regex, callback)
+function mod.add(regex, callback, options)
+    return get_alias_groups()[1]:add(regex, callback, options)
 end
 
 function mod.get(id)
@@ -213,10 +215,38 @@ mud.add_input_listener(function(line)
     for _, group in pairs(system_alias_groups) do
         group:check_line(line)
     end
-    for _, group in pairs(user_alias_groups) do
-        group:check_line(line)
+    if not line:matched() then
+        local local_match = false
+        for _, group in pairs(user_alias_groups) do
+            if group.enabled then
+                for _, alias in pairs(group.aliases) do
+                    if alias.world then
+                        alias:check_line(line)
+                        local_match = local_match or line:matched()
+                    end
+                end
+            end
+        end
+        if not local_match then
+            for _, group in pairs(user_alias_groups) do
+                if group.enabled then
+                    for _, alias in pairs(group.aliases) do
+                        if not alias.world then alias:check_line(line) end
+                    end
+                end
+            end
+        end
     end
     return line
 end)
 
+function mod.clear_world(world)
+    for _, groups in ipairs({user_alias_groups, system_alias_groups}) do
+        for _, group in pairs(groups) do
+            for id, alias in pairs(group.aliases) do
+                if alias.world == world then group:remove(id) end
+            end
+        end
+    end
+end
 return mod

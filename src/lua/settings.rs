@@ -22,7 +22,22 @@ impl UserData for Settings {
             })?;
             Ok(result)
         });
-        methods.add_function("get", |_ctx, key: String| -> Result<bool> {
+        methods.add_function("get", |ctx, key: String| -> Result<bool> {
+            if let Ok(ud) = ctx.globals().get::<mlua::AnyUserData>("blight") {
+                let b = ud.borrow::<super::blight::Blight>()?;
+                if let Some(wm) = b.world_manager_ref() {
+                    let worlds = wm.lock().unwrap();
+                    let backend: Backend = ctx.named_registry_value(BACKEND)?;
+                    let origin = backend.writer.origin();
+                    if let Some(value) = worlds
+                        .worlds
+                        .get(origin.as_ref().unwrap_or(&worlds.active_world))
+                        .and_then(|w| w.options.settings.get(&key))
+                    {
+                        return Ok(*value);
+                    }
+                }
+            }
             let settings = model::Settings::try_load().map_err(Error::external)?;
             settings.get(key.as_str()).map_err(Error::external)
         });

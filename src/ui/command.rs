@@ -53,7 +53,8 @@ pub struct CommandBuffer {
     completion_tree: CompletionTree,
     completion: CompletionStepData,
     prompt_mask: PromptMask,
-    script: Arc<Mutex<LuaScript>>,
+    submitted: Option<(String, usize, PromptMask)>,
+    script: std::sync::Weak<Mutex<LuaScript>>,
     tts_ctrl: Arc<Mutex<TTSController>>,
 }
 
@@ -63,8 +64,20 @@ impl CommandBuffer {
         script: Arc<Mutex<LuaScript>>,
         last_command_enabled: bool,
     ) -> Self {
+        Self::with_script(tts_ctrl, Arc::downgrade(&script), last_command_enabled)
+    }
+
+    pub(crate) fn with_script(
+        tts_ctrl: Arc<Mutex<TTSController>>,
+        script: std::sync::Weak<Mutex<LuaScript>>,
+        last_command_enabled: bool,
+    ) -> Self {
         let mut completion = CompletionTree::with_inclusions(&['/', '_']);
         completion.set_min_word_len(3);
+        completion.insert(include_str!("../../resources/completions.txt"));
+        for server in Servers::load().keys() {
+            completion.insert(server);
+        }
 
         Self {
             buffer: vec![],
@@ -74,12 +87,34 @@ impl CommandBuffer {
             completion_tree: completion,
             completion: CompletionStepData::default(),
             prompt_mask: PromptMask::new(),
+            submitted: None,
             script,
             tts_ctrl,
         }
     }
 
-    pub fn get_buffer(&mut self) -> String {
+    pub(crate) fn apply_ui_event(&mut self, event: UiEvent, world: Option<&str>) {
+        match event {
+            UiEvent::StepLeft => self.step_left(),
+            UiEvent::StepRight => self.step_right(),
+            UiEvent::StepToStart => self.move_to_start(),
+            UiEvent::StepToEnd => self.move_to_end(),
+            UiEvent::StepWordLeft => self.step_word_left(),
+            UiEvent::StepWordRight => self.step_word_right(),
+            UiEvent::Remove => {
+                self.remove();
+            }
+            UiEvent::DeleteRight => self.delete_right(),
+            UiEvent::DeleteToEnd => self.delete_to_end(),
+            UiEvent::DeleteFromStart => self.delete_from_start(),
+            UiEvent::DeleteWordLeft => self.delete_word_left(),
+            UiEvent::DeleteWordRight => self.delete_word_right(),
+            UiEvent::Complete => self.complete_in(world),
+            _ => {}
+        }
+    }
+
+    pub fn get_buffer(&self) -> String {
         self.buffer.iter().collect::<String>()
     }
 
@@ -115,6 +150,7 @@ impl CommandBuffer {
             mem::swap(&mut self.last_buffer, &mut self.buffer);
         }
 
+        self.submitted = Some((self.get_buffer(), self.cursor_pos, self.prompt_mask.clone()));
         // Insert history
         let cmd = if !self.buffer.is_empty() {
             let command = self.get_buffer();
@@ -138,13 +174,13 @@ impl CommandBuffer {
         cmd
     }
 
-    fn step_left(&mut self) {
+    pub(crate) fn step_left(&mut self) {
         if self.cursor_pos > 0 {
             self.cursor_pos -= 1;
         }
     }
 
-    fn step_right(&mut self) {
+    pub(crate) fn step_right(&mut self) {
         // Actualize the last buffer if the current is empty
         if self.buffer.is_empty() {
             mem::swap(&mut self.last_buffer, &mut self.buffer);
@@ -162,7 +198,7 @@ impl CommandBuffer {
         self.cursor_pos = self.buffer.len();
     }
 
-    fn step_word_right(&mut self) {
+    pub(crate) fn step_word_right(&mut self) {
         let origin = (self.cursor_pos + 1).min(self.buffer.len());
         self.cursor_pos = if let Some(pos) = self.buffer[origin..].iter().position(|c| *c == ' ') {
             origin + pos
@@ -171,7 +207,7 @@ impl CommandBuffer {
         }
     }
 
-    fn step_word_left(&mut self) {
+    pub(crate) fn step_word_left(&mut self) {
         let origin = self.cursor_pos.max(1) - 1;
         self.cursor_pos = if let Some(pos) = self.buffer[0..origin].iter().rposition(|c| *c == ' ')
         {
@@ -181,24 +217,24 @@ impl CommandBuffer {
         }
     }
 
-    fn delete_to_end(&mut self) {
+    pub(crate) fn delete_to_end(&mut self) {
         self.buffer.drain(self.cursor_pos..self.buffer.len());
         self.clear_mask();
     }
 
-    fn delete_from_start(&mut self) {
+    pub(crate) fn delete_from_start(&mut self) {
         self.buffer.drain(0..self.cursor_pos);
         self.cursor_pos = 0;
     }
 
-    fn delete_right(&mut self) {
+    pub(crate) fn delete_right(&mut self) {
         if self.cursor_pos < self.buffer.len() {
             self.buffer.remove(self.cursor_pos);
             self.clear_mask();
         }
     }
 
-    fn delete_word_right(&mut self) {
+    pub(crate) fn delete_word_right(&mut self) {
         let origin = self.cursor_pos;
         self.step_word_right();
         if origin != self.cursor_pos {
@@ -208,7 +244,7 @@ impl CommandBuffer {
         }
     }
 
-    fn delete_word_left(&mut self) {
+    pub(crate) fn delete_word_left(&mut self) {
         let origin = self.cursor_pos;
         self.step_word_left();
         if origin != self.cursor_pos {
@@ -217,7 +253,7 @@ impl CommandBuffer {
         }
     }
 
-    fn remove(&mut self) -> Option<char> {
+    pub(crate) fn remove(&mut self) -> Option<char> {
         if self.cursor_pos > 0 {
             let removed = if self.cursor_pos < self.buffer.len() {
                 Some(self.buffer.remove(self.cursor_pos - 1))
@@ -243,7 +279,11 @@ impl CommandBuffer {
         self.step_right();
     }
 
-    fn tab_complete(&mut self) {
+    pub(crate) fn tab_complete(&mut self) {
+        self.complete_in(None);
+    }
+
+    fn complete_in(&mut self, world: Option<&str>) {
         if self.buffer.is_empty() {
             // Actualize the last buffer if the current is empty
             mem::swap(&mut self.last_buffer, &mut self.buffer);
@@ -253,7 +293,13 @@ impl CommandBuffer {
             if self.completion.is_empty() {
                 let mut completions = Completions::default();
                 let strbuf = self.get_buffer();
-                completions.merge(self.script.lock().unwrap().tab_complete(&strbuf));
+                if let Some(script) = self.script.upgrade() {
+                    let mut script = script.lock().unwrap();
+                    completions.merge(match world {
+                        Some(name) => script.tab_complete_in(&strbuf, Some(name)),
+                        None => script.tab_complete(&strbuf),
+                    });
+                }
                 if let Some(mut options) = self.completion_tree.complete(&strbuf) {
                     completions.add_all(&mut options);
                 }
@@ -285,6 +331,19 @@ impl CommandBuffer {
         self.cursor_pos = self.buffer.len();
     }
 
+    pub fn restore_submission(&mut self, text: &str) {
+        if let Some((submitted, cursor, mask)) = self
+            .submitted
+            .take()
+            .filter(|(submitted, _, _)| submitted == text)
+        {
+            self.set(submitted);
+            self.cursor_pos = cursor.min(self.buffer.len());
+            self.prompt_mask = mask;
+        } else {
+            self.set(text.into());
+        }
+    }
     pub fn set(&mut self, line: String) {
         self.buffer = line.chars().collect();
         self.clear_mask();
@@ -325,7 +384,12 @@ fn parse_key_event(
         Key::Char('\n') => {
             let mut line = Line::from(buffer.submit());
             line.flags.source = Some("user".to_string());
-            writer.send(Event::ServerInput(None, line)).unwrap();
+            let target = script.lock().unwrap().displayed_world();
+            let event = script
+                .lock()
+                .unwrap()
+                .capture_display_event(Event::ServerInput(target, line));
+            writer.send(event).unwrap();
             if let Ok(mut script) = script.lock() {
                 script.set_prompt_content(String::new(), 0);
             }
@@ -428,10 +492,15 @@ fn check_escape_bindings(
     }
     handle_script_ui_io(buffer, script, writer);
     writer
-        .send(Event::UserInputBuffer(
-            buffer.get_buffer(),
-            buffer.get_pos(),
-        ))
+        .send(
+            script
+                .lock()
+                .unwrap()
+                .capture_display_event(Event::UserInputBuffer(
+                    buffer.get_buffer(),
+                    buffer.get_pos(),
+                )),
+        )
         .unwrap();
 }
 
@@ -440,32 +509,26 @@ fn handle_script_ui_io(
     script: &Arc<Mutex<LuaScript>>,
     writer: &Sender<Event>,
 ) {
-    if let Ok(mut script) = script.lock() {
-        script.get_ui_events().iter().for_each(|event| match event {
-            UiEvent::StepLeft => buffer.step_left(),
-            UiEvent::StepRight => buffer.step_right(),
-            UiEvent::StepToStart => buffer.move_to_start(),
-            UiEvent::StepToEnd => buffer.move_to_end(),
-            UiEvent::StepWordLeft => buffer.step_word_left(),
-            UiEvent::StepWordRight => buffer.step_word_right(),
-            UiEvent::Remove => {
-                buffer.remove();
+    let events = script.lock().unwrap().get_ui_events();
+    for event in events {
+        let scroll = match event {
+            UiEvent::ScrollDown => Event::ScrollDown,
+            UiEvent::ScrollUp => Event::ScrollUp,
+            UiEvent::ScrollTop => Event::ScrollTop,
+            UiEvent::ScrollBottom => Event::ScrollBottom,
+            _ => {
+                buffer.apply_ui_event(event, None);
+                continue;
             }
-            UiEvent::DeleteToEnd => buffer.delete_to_end(),
-            UiEvent::DeleteFromStart => buffer.delete_from_start(),
-            UiEvent::DeleteWordLeft => buffer.delete_word_left(),
-            UiEvent::DeleteWordRight => buffer.delete_word_right(),
-            UiEvent::DeleteRight => buffer.delete_right(),
-            UiEvent::ScrollDown => writer.send(Event::ScrollDown).unwrap(),
-            UiEvent::ScrollUp => writer.send(Event::ScrollUp).unwrap(),
-            UiEvent::ScrollTop => writer.send(Event::ScrollTop).unwrap(),
-            UiEvent::ScrollBottom => writer.send(Event::ScrollBottom).unwrap(),
-            UiEvent::Complete => buffer.tab_complete(),
-            UiEvent::Unknown(_) => {}
-        });
+        };
+        writer
+            .send(script.lock().unwrap().capture_display_event(scroll))
+            .unwrap();
+    }
+    if let Ok(mut script) = script.lock() {
         script.set_prompt_content(buffer.get_buffer(), buffer.get_pos());
         script.get_output_lines().iter().for_each(|l| {
-            writer.send(Event::Output(Line::from(l))).unwrap();
+            writer.send(Event::Output(l.clone())).unwrap();
         });
     }
 }
@@ -480,15 +543,6 @@ pub fn spawn_input_thread(session: Session) -> thread::JoinHandle<()> {
             let stdin = stdin();
             let buffer = session.command_buffer.clone();
             let mut tts_ctrl = session.tts_ctrl;
-
-            if let Ok(mut buffer) = buffer.lock() {
-                for server in Servers::load().keys() {
-                    buffer.completion_tree.insert(server);
-                }
-                buffer
-                    .completion_tree
-                    .insert(include_str!("../../resources/completions.txt"));
-            }
 
             for e in stdin.events() {
                 match e.unwrap() {
@@ -508,7 +562,9 @@ pub fn spawn_input_thread(session: Session) -> thread::JoinHandle<()> {
                             }
                             if orig_len == buffer.buffer.len() && orig_pos != buffer.get_pos() {
                                 writer
-                                    .send(Event::UserInputCursor(buffer.get_pos()))
+                                    .send(script.lock().unwrap().capture_display_event(
+                                        Event::UserInputCursor(buffer.get_pos()),
+                                    ))
                                     .unwrap();
                             } else if !bind_ran || orig_len != buffer.buffer.len() {
                                 if let Ok(mut luascript) = script.lock() {
@@ -521,16 +577,20 @@ pub fn spawn_input_thread(session: Session) -> thread::JoinHandle<()> {
                                 if buffer.buffer.is_empty() && !buffer.last_buffer.is_empty() {
                                     let mask = buffer.get_last_command_mask();
                                     writer
-                                        .send(Event::UserInputBuffer(
-                                            mask.mask_buffer(&buffer.last_buffer),
-                                            0,
+                                        .send(script.lock().unwrap().capture_display_event(
+                                            Event::UserInputBuffer(
+                                                mask.mask_buffer(&buffer.last_buffer),
+                                                0,
+                                            ),
                                         ))
                                         .unwrap();
                                 } else {
                                     writer
-                                        .send(Event::UserInputBuffer(
-                                            buffer.get_buffer(),
-                                            buffer.get_pos(),
+                                        .send(script.lock().unwrap().capture_display_event(
+                                            Event::UserInputBuffer(
+                                                buffer.get_buffer(),
+                                                buffer.get_pos(),
+                                            ),
                                         ))
                                         .unwrap();
                                 }

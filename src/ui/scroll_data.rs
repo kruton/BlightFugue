@@ -6,6 +6,7 @@ use crate::{
 use super::history::History;
 use anyhow::Result;
 
+#[derive(Clone)]
 pub struct ScrollData {
     pub active: bool,
     pub split: bool,
@@ -56,8 +57,8 @@ impl ScrollData {
 
     pub fn clamp(&mut self, history: &History) {
         if self.active {
-            while self.pos >= history.len() {
-                self.pos -= history.drain_length;
+            while self.pos >= history.len() && self.pos > 0 {
+                self.pos = self.pos.saturating_sub(history.drain_length.max(1));
             }
         }
     }

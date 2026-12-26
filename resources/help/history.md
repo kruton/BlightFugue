@@ -17,3 +17,5 @@ Will shift the current prompt to the previous command.
 ***history.next_command()***
 Will shift the current prompt to the next command.
 This requires that you previously navigated up through the history.
+
+Recall and history navigation are separate for each world. `history.previous_global_command()` and `history.next_global_command()` navigate an explicit global history. World history persists when `save_history` is enabled for that world.

@@ -94,7 +94,10 @@ impl Server {
     }
 
     pub fn listen(&mut self) -> Result<Connection> {
-        if let Ok(connection) = self.connection_receiver.recv() {
+        if let Ok(connection) = self
+            .connection_receiver
+            .recv_timeout(Duration::from_secs(10))
+        {
             Ok(connection)
         } else {
             bail!("Failed to get connection")

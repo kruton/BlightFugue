@@ -230,10 +230,23 @@ pub fn start(rt: RuntimeConfig) -> Result<()> {
     }
 }
 
-fn handle_config(main_writer: &Sender<Event>, rt: &RuntimeConfig) {
+fn load_global_scripts(writer: &Sender<Event>, rt: &RuntimeConfig) -> Result<()> {
     if let Some(path) = &rt.script {
-        main_writer.send(Event::LoadScript(path.clone())).ok();
+        writer.send(Event::LoadScript(path.clone()))?;
+    } else {
+        for entry in fs::read_dir(CONFIG_DIR.as_path())? {
+            let path = entry?.path();
+            if path.extension().is_some_and(|ext| ext == "lua") {
+                if let Some(path) = path.to_str() {
+                    writer.send(Event::LoadScript(path.to_owned()))?;
+                }
+            }
+        }
     }
+    Ok(())
+}
+
+fn handle_config(main_writer: &Sender<Event>, rt: &RuntimeConfig) {
     if let Some(script) = &rt.eval {
         main_writer.send(Event::EvalScript(script.clone())).ok();
     }
@@ -248,8 +261,10 @@ fn handle_config(main_writer: &Sender<Event>, rt: &RuntimeConfig) {
             .unwrap();
     } else if let Some(world) = &rt.world {
         let servers = Servers::try_load().expect("Error loading servers.ron");
-        if let Some(world) = servers.get(world) {
-            main_writer.send(Event::Connect(world.clone())).unwrap();
+        if let Some(saved) = servers.get(world) {
+            let mut connection = saved.clone();
+            connection.name = Some(world.clone());
+            main_writer.send(Event::Connect(connection)).unwrap();
         }
     } else {
         main_writer
@@ -278,33 +293,7 @@ fn run(main_thread_read: Receiver<Event>, mut session: Session, rt: RuntimeConfi
     let _ = spawn_input_thread(session.clone());
     let _ = register_terminal_resize_listener(session.clone());
 
-    // Load default scripts unless one has been provided
-    let lua_scripts = if rt.script.is_none() {
-        fs::read_dir(CONFIG_DIR.as_path())?
-            .filter_map(|entry| match entry {
-                Ok(file) => {
-                    if let Ok(filename) = file.file_name().into_string() {
-                        if filename.ends_with(".lua") {
-                            Some(file.path())
-                        } else {
-                            None
-                        }
-                    } else {
-                        None
-                    }
-                }
-                _ => None,
-            })
-            .collect::<Vec<PathBuf>>()
-    } else {
-        vec![]
-    };
-
-    for script in lua_scripts {
-        session
-            .main_writer
-            .send(Event::LoadScript(script.to_str().unwrap().to_string()))?;
-    }
+    load_global_scripts(&session.main_writer, &rt)?;
 
     if !rt.no_update_check {
         check_latest_version(session.main_writer.clone());
@@ -334,10 +323,124 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
 
     handle_config(&session.main_writer, &rt);
 
+    let mut last_activity = String::new();
     let mut quit_pending = false;
     let mut quit_error: Option<String> = None;
     while let Ok(event) = main_thread_read.recv() {
+        let Some((event, mut origin)) = session.unwrap_event(event) else {
+            continue;
+        };
+        if origin.is_none() {
+            origin = match &event {
+                Event::Connected(w, _)
+                | Event::ConnectionFailed(w, _, _)
+                | Event::Disconnected(w, _)
+                | Event::MudOutput(w, _)
+                | Event::Prompt(w, _)
+                | Event::ProtoEnabled(w, _)
+                | Event::ProtoDisabled(w, _)
+                | Event::ProtoSubnegRecv(w, _, _) => Some(w.clone()),
+                Event::ServerInput(w, _) | Event::ServerSend(w, _) => w.clone(),
+                Event::Output(line) => Some(
+                    line.world
+                        .clone()
+                        .unwrap_or_else(|| crate::session::CONSOLE.into()),
+                ),
+                Event::Info(_) | Event::Error(_) => Some(crate::session::CONSOLE.into()),
+                _ => None,
+            };
+        }
+        session.world_manager.lock().unwrap().event_world = origin.clone();
+        session
+            .lua_script
+            .lock()
+            .unwrap()
+            .set_event_world(origin.as_deref());
+        if origin
+            .as_ref()
+            .is_some_and(|w| *w != session.active_world_name())
+        {
+            if matches!(
+                event,
+                Event::SetPromptInput(_) | Event::SetPromptCursorPos(_)
+            ) {
+                let mut worlds = session.world_manager.lock().unwrap();
+                if let Some(world) = worlds.worlds.get_mut(origin.as_ref().unwrap()) {
+                    let draft = world.draft.get_or_insert_with(|| {
+                        ui::CommandBuffer::new(
+                            session.tts_ctrl.clone(),
+                            session.lua_script.clone(),
+                            true,
+                        )
+                    });
+                    match event {
+                        Event::SetPromptInput(line) => draft.set(line),
+                        Event::SetPromptCursorPos(pos) => draft.set_pos(pos),
+                        _ => {}
+                    }
+                }
+                continue;
+            }
+        }
+        if event_handler.handle_ui_event(&event, &mut screen)? {
+            screen.flush();
+            continue;
+        }
         match event {
+            Event::Scoped(_, _) | Event::Owned(_, _, _, _) | Event::Network(_, _, _) => {
+                unreachable!()
+            }
+            Event::UiCommand(command) => {
+                use crate::lua::UiEvent;
+                let scroll = match command {
+                    UiEvent::ScrollUp => Some(Event::ScrollUp),
+                    UiEvent::ScrollDown => Some(Event::ScrollDown),
+                    UiEvent::ScrollTop => Some(Event::ScrollTop),
+                    UiEvent::ScrollBottom => Some(Event::ScrollBottom),
+                    _ => None,
+                };
+                if let Some(event) = scroll {
+                    event_handler.handle_scroll_events(event, &mut screen)?;
+                } else if origin
+                    .as_ref()
+                    .is_none_or(|w| *w == session.active_world_name())
+                {
+                    let mut buffer = session.command_buffer.lock().unwrap();
+                    buffer.apply_ui_event(command, origin.as_deref());
+                    session
+                        .lua_script
+                        .lock()
+                        .unwrap()
+                        .set_prompt_content(buffer.get_buffer(), buffer.get_pos());
+                    screen.print_prompt_input(&buffer.get_masked_buffer(), buffer.get_pos());
+                } else {
+                    let name = origin.as_ref().unwrap();
+                    let draft = session
+                        .world_manager
+                        .lock()
+                        .unwrap()
+                        .worlds
+                        .get_mut(name)
+                        .and_then(|w| w.draft.take());
+                    if let Some(mut draft) = draft {
+                        draft.apply_ui_event(command, Some(name));
+                        if let Some(world) =
+                            session.world_manager.lock().unwrap().worlds.get_mut(name)
+                        {
+                            world.draft = Some(draft);
+                        }
+                    }
+                }
+            }
+            Event::NextActivity => {
+                event_handler.next_activity(&mut screen)?;
+            }
+            Event::ReloadWorld(world) => {
+                let _ = event_handler.reload_world(&world, &mut screen);
+            }
+            Event::RetryConnect(world, id, epoch) => {
+                event_handler.retry_world(&world, id, epoch, &mut screen)?;
+            }
             Event::SetPromptInput(line) => {
                 if let Ok(mut buffer) = session.command_buffer.lock() {
                     buffer.clear();
@@ -366,6 +469,7 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
             Event::ServerSend(_, _)
             | Event::ServerInput(_, _)
             | Event::Connect(_)
+            | Event::ConnectBackground(_)
             | Event::Connected(_, _)
             | Event::ConnectionFailed(_, _, _)
             | Event::Disconnected(_, _)
@@ -380,6 +484,7 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
             | Event::Error(_)
             | Event::Info(_)
             | Event::WorldInfo(_, _, _)
+            | Event::RetryBlocked(_)
             | Event::AddTag(_)
             | Event::RemoveTag(_)
             | Event::ClearTags
@@ -439,57 +544,73 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
                 }
                 _ => {}
             },
-            Event::StartLogging(world, force) => {
-                if Settings::load().get(LOGGING_ENABLED)? || force {
-                    session.start_logging(&world)
+            Event::StartLogging(filename, force) => {
+                let world = session.context_world_name();
+                if force || session.setting(LOGGING_ENABLED, &world) {
+                    let timestamps = session.setting(LOG_TIMESTAMPS, &world);
+                    let logger = session.world_logger(&world);
+                    let mut logger = logger.lock().unwrap();
+                    logger.set_timestamps(timestamps);
+                    logger.start_logging(&filename)?;
                 }
             }
             Event::StopLogging => {
-                session.stop_logging();
+                session
+                    .world_logger(&session.context_world_name())
+                    .lock()
+                    .unwrap()
+                    .stop_logging()?;
             }
-            Event::EnableProto(proto) => {
-                let parser_arc = session.active_world_parser();
-                let is_connected = session.connected(None);
-                {
+            Event::EnableProto(proto) | Event::DisableProto(proto) => {
+                let enable = matches!(event, Event::EnableProto(_));
+                let targets = {
                     let mut worlds = session.world_manager.lock().unwrap();
-                    worlds.enable_proto(proto);
-                }
-                if let Ok(mut parser) = parser_arc.lock() {
-                    if is_connected {
-                        if let Some(TelnetEvents::DataSend(data)) = parser._do(proto) {
-                            let world_name = session.active_world_name();
-                            session
-                                .main_writer
-                                .send(Event::ServerSend(Some(world_name), data))
-                                .unwrap();
+                    if origin.is_none() {
+                        if enable {
+                            worlds.supported_protocols.insert(proto);
+                        } else {
+                            worlds.supported_protocols.remove(&proto);
                         }
+                        worlds.order.clone()
+                    } else {
+                        vec![origin.clone().unwrap()]
                     }
                 };
-            }
-            Event::DisableProto(proto) => {
-                let parser_arc = session.active_world_parser();
-                let is_connected = session.connected(None);
-                {
-                    let mut worlds = session.world_manager.lock().unwrap();
-                    worlds.disable_proto(proto);
-                }
-                if let Ok(mut parser) = parser_arc.lock() {
-                    if is_connected {
-                        if let Some(TelnetEvents::DataSend(data)) = parser._dont(proto) {
-                            let world_name = session.active_world_name();
-                            session
-                                .main_writer
-                                .send(Event::ServerSend(Some(world_name), data))
-                                .unwrap();
+                for target in targets {
+                    let parser = {
+                        let worlds = session.world_manager.lock().unwrap();
+                        worlds.worlds.get(&target).map(|w| w.telnet_parser.clone())
+                    };
+                    if let Some(parser) = parser {
+                        let mut parser = parser.lock().unwrap();
+                        if enable {
+                            parser.options.support(proto);
+                        } else {
+                            let mut option = parser.options.get_option(proto);
+                            option.local = false;
+                            option.remote = false;
+                            parser.options.set_option(proto, option);
+                        }
+                        if session.connected(Some(&target)) {
+                            let response = if enable {
+                                parser._do(proto)
+                            } else {
+                                parser._dont(proto)
+                            };
+                            if let Some(TelnetEvents::DataSend(data)) = response {
+                                session
+                                    .main_writer
+                                    .send(Event::ServerSend(Some(target), data))?;
+                            }
                         }
                     }
-                };
+                }
             }
             Event::ProtoDisabled(world, proto) => {
                 if let Ok(mut lua) = session.lua_script.lock() {
                     lua.proto_disabled(&world, proto);
                     lua.get_output_lines().iter().for_each(|l| {
-                        screen.print_output(l);
+                        let _ = session.main_writer.send(Event::Output(l.clone()));
                     });
                 }
             }
@@ -497,7 +618,7 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
                 if let Ok(mut lua) = session.lua_script.lock() {
                     lua.proto_enabled(&world, proto);
                     lua.get_output_lines().iter().for_each(|l| {
-                        screen.print_output(l);
+                        let _ = session.main_writer.send(Event::Output(l.clone()));
                     });
                 }
             }
@@ -505,14 +626,19 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
                 if let Ok(mut script) = session.lua_script.lock() {
                     script.proto_subneg(&world, proto, &data);
                     script.get_output_lines().iter().for_each(|l| {
-                        screen.print_output(l);
+                        let _ = session.main_writer.send(Event::Output(l.clone()));
                     });
                 }
             }
             Event::ProtoSubnegSend(world, proto, data) => {
                 let (world_name, parser_arc) = {
                     let worlds = session.world_manager.lock().unwrap();
-                    let target = world.unwrap_or_else(|| worlds.active_world.clone());
+                    let target = world.unwrap_or_else(|| {
+                        worlds
+                            .event_world
+                            .clone()
+                            .unwrap_or_else(|| worlds.active_world.clone())
+                    });
                     let Some(world) = worlds.worlds.get(&target) else {
                         continue;
                     };
@@ -550,22 +676,43 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
                 info!("Loading script: {}", path);
                 let mut lua = session.lua_script.lock().unwrap();
                 if let Err(err) = lua.load_script(&path) {
-                    screen.print_error(&format!("Failed to load file: {err}"));
+                    session.main_writer.send(Event::LuaError(err.to_string()))?;
+                    session.main_writer.send(Event::Scoped(
+                        origin
+                            .clone()
+                            .unwrap_or_else(|| crate::session::CONSOLE.into()),
+                        Box::new(Event::Error(format!("Failed to load file: {err}"))),
+                    ))?;
                 } else {
-                    screen.print_info(&format!("Loaded script: {path}"));
+                    session.main_writer.send(Event::Scoped(
+                        origin
+                            .clone()
+                            .unwrap_or_else(|| crate::session::CONSOLE.into()),
+                        Box::new(Event::Info(format!("Loaded script: {path}"))),
+                    ))?;
                     lua.get_output_lines().iter().for_each(|l| {
-                        screen.print_output(l);
+                        let _ = session.main_writer.send(Event::Output(l.clone()));
                     });
                 }
             }
             Event::EvalScript(script) => {
                 let mut lua = session.lua_script.lock().unwrap();
                 if let Err(err) = lua.eval(&script) {
-                    screen.print_error(&format!("Script eval failed: {err}"));
+                    session.main_writer.send(Event::Scoped(
+                        origin
+                            .clone()
+                            .unwrap_or_else(|| crate::session::CONSOLE.into()),
+                        Box::new(Event::Error(format!("Script eval failed: {err}"))),
+                    ))?;
                 } else {
-                    screen.print_info("Evaluated script");
+                    session.main_writer.send(Event::Scoped(
+                        origin
+                            .clone()
+                            .unwrap_or_else(|| crate::session::CONSOLE.into()),
+                        Box::new(Event::Info("Evaluated script".into())),
+                    ))?;
                     lua.get_output_lines().iter().for_each(|l| {
-                        screen.print_output(l);
+                        let _ = session.main_writer.send(Event::Output(l.clone()));
                     });
                 }
             }
@@ -578,19 +725,43 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
                 }
             }
             Event::ResetScript => {
+                session.lua_script.lock().unwrap().set_event_world(None);
+                {
+                    let mut worlds = session.world_manager.lock().unwrap();
+                    for world in worlds.worlds.values_mut() {
+                        world.scope_epoch += 1;
+                    }
+                }
                 info!("Clearing scripts");
                 if let Ok(mut script) = session.lua_script.lock() {
                     script.on_reset();
                     script.get_output_lines().iter().for_each(|l| {
-                        screen.print_output(l);
+                        let _ = session.main_writer.send(Event::Output(l.clone()));
                     });
                     screen.print_info("Clearing scripts...");
                     script.reset((screen.width(), screen.height()))?;
                     screen.print_info("Done");
                 }
                 session.timer_writer.send(TimerEvent::Clear(true))?;
+                {
+                    let buffer = session.command_buffer.lock().unwrap();
+                    let mut script = session.lua_script.lock().unwrap();
+                    script.set_prompt_content(buffer.get_buffer(), buffer.get_pos());
+                    script.set_prompt_mask_content(buffer.get_mask());
+                }
+                load_global_scripts(&session.main_writer, &rt)?;
+                let worlds = session.world_manager.lock().unwrap().order.clone();
+                for world in worlds {
+                    if world != crate::session::CONSOLE {
+                        session.main_writer.send(Event::ReloadWorld(world))?;
+                    }
+                }
             }
             Event::ShowHelp(hfile, lock) => {
+                if session.active_world_name() != crate::session::CONSOLE {
+                    screen.print_info("Help is available in /console");
+                }
+                session.lua_script.lock().unwrap().set_event_world(None);
                 help_handler.show_help(&hfile, lock)?;
             }
             Event::AddTimedEvent(duration, count, id, core) => {
@@ -602,7 +773,7 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
                 if let Ok(mut script) = session.lua_script.lock() {
                     script.run_timed_function(id);
                     script.get_output_lines().iter().for_each(|l| {
-                        screen.print_output(l);
+                        let _ = session.main_writer.send(Event::Output(l.clone()));
                     });
                 }
             }
@@ -610,7 +781,7 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
                 if let Ok(mut script) = session.lua_script.lock() {
                     script.tick(millis);
                     script.get_output_lines().iter().for_each(|l| {
-                        screen.print_output(l);
+                        let _ = session.main_writer.send(Event::Output(l.clone()));
                     });
                 }
             }
@@ -636,7 +807,7 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
                 if let Ok(script) = session.lua_script.lock() {
                     script.handle_fs_event(e)?;
                     script.get_output_lines().iter().for_each(|l| {
-                        screen.print_output(l);
+                        let _ = session.main_writer.send(Event::Output(l.clone()));
                     });
                 }
             }
@@ -645,8 +816,8 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
                 if let Ok(mut script) = session.lua_script.lock() {
                     script.set_dimensions((screen.width(), screen.height()));
                 }
-                let prompt_input = session.prompt_input.lock().unwrap();
-                screen.print_prompt_input(&prompt_input, prompt_input.len());
+                let buffer = session.command_buffer.lock().unwrap();
+                screen.print_prompt_input(&buffer.get_masked_buffer(), buffer.get_pos());
             }
             Event::Quit(method) => {
                 if Settings::load().get(CONFIRM_QUIT)?
@@ -664,7 +835,7 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
                 } else if let QuitMethod::Error(error) = method {
                     quit_error = Some(error);
                 }
-                session.try_disconnect(None);
+                session.shutdown_worlds();
                 break;
             }
             Event::QuitConfirmTimeout => {
@@ -672,6 +843,11 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
                 quit_pending = false;
             }
         };
+        let activity = event_handler.activity_summary();
+        if activity != last_activity {
+            screen.set_world_indicator(activity.clone())?;
+            last_activity = activity;
+        }
         screen.flush();
     }
     if let Ok(lua) = session.lua_script.lock() {

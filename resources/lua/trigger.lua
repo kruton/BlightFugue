@@ -20,6 +20,7 @@ function Trigger.new(re, options, callback)
     else
         ret.regex = regex.new(re)
     end
+    ret.world = _scope and _scope.owner(options) or (options.scope ~= "global" and (options.world or blight.callback_world())) or nil
     ret.callback = callback
     ret.gag = options.gag or false
     ret.raw = options.raw or false
@@ -56,7 +57,7 @@ function Trigger:is_enabled()
 end
 
 function Trigger:check_line(line)
-    if not self.enabled then
+    if not self.enabled or (self.world and self.world ~= blight.current_world()) then
         return
     end
     if line:prompt() ~= self.prompt then
@@ -264,4 +265,13 @@ mud.add_output_listener(function(line)
     return line
 end)
 
+function mod.clear_world(world)
+    for _, groups in ipairs({user_trigger_groups, system_trigger_groups}) do
+        for _, group in pairs(groups) do
+            for id, trigger in pairs(group.triggers) do
+                if trigger.world == world then group:remove(id) end
+            end
+        end
+    end
+end
 return mod

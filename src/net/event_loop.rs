@@ -177,6 +177,7 @@ pub struct NetworkEventLoop {
     telnet_handler: TelnetHandler,
     zlib_state: ZlibState,
     shutdown: bool,
+    pub fatal_error: Option<String>,
 }
 
 impl NetworkEventLoop {
@@ -211,6 +212,7 @@ impl NetworkEventLoop {
                 telnet_handler,
                 zlib_state: ZlibState::new(),
                 shutdown: false,
+                fatal_error: None,
             },
             waker,
         ))
@@ -254,6 +256,7 @@ impl NetworkEventLoop {
                 telnet_handler,
                 zlib_state: ZlibState::new(),
                 shutdown: false,
+                fatal_error: None,
             },
             waker,
         ))
@@ -296,6 +299,9 @@ impl NetworkEventLoop {
                             if let Err(e) = self.do_read() {
                                 if e.kind() != ErrorKind::WouldBlock {
                                     error!("Read error, closing connection: {}", e);
+                                    if e.kind() == ErrorKind::InvalidData {
+                                        self.fatal_error = Some(e.to_string());
+                                    }
                                     self.shutdown = true;
                                     break;
                                 }

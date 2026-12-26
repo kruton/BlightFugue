@@ -1,14 +1,35 @@
 local OPT = 201
 
 local function GMCP()
-    local self = {
-        receivers = {},
-        ready_listeners = {},
-        echo_gmcp = store.session_read("__echo_gmcp") == "true",
-        gmcp_ready = store.session_read("__gmcp_ready") == "true",
-        recv_cache = json.decode(store.session_read("__gmcp_recv_cache") or "{}"),
-    }
+    local states = {}
+    local function current_state()
+        local world = blight.current_world() or "\0console"
+        if not states[world] then
+            states[world] = {
+                receivers = {}, ready_listeners = {},
+                echo_gmcp = store.world_read("__echo_gmcp") == "true",
+                gmcp_ready = store.world_read("__gmcp_ready") == "true",
+                recv_cache = json.decode(store.world_read("__gmcp_recv_cache") or "{}"),
+            }
+        end
+        return states[world]
+    end
+    local self = setmetatable({}, {
+        __index = function(_, key) return current_state()[key] end,
+        __newindex = function(_, key, value) current_state()[key] = value end,
+    })
 
+    local function listeners(field, key)
+        local local_values = self[field]
+        local global_values = states["\0console"] and states["\0console"][field] or {}
+        if key then local_values = local_values[key] or {}; global_values = global_values[key] or {} end
+        local result = {}
+        for _, callback in ipairs(local_values) do result[#result + 1] = callback end
+        if (blight.current_world() or '\0console') ~= '\0console' then
+            for _, callback in ipairs(global_values) do result[#result + 1] = callback end
+        end
+        return result
+    end
     local function parse_gmcp(msg)
         local mod = msg
         local body = ""
@@ -32,14 +53,14 @@ local function GMCP()
         if proto == OPT then
             mud.add_tag("GMCP")
             self.gmcp_ready = true
-            store.session_write("__gmcp_ready", "true")
+            store.world_write("__gmcp_ready", "true")
             local program, version = blight.version()
             local hello_obj = {
                 version = version,
                 client = program,
             }
             core.subneg_send(201, string_to_bytes("Core.Hello " .. json.encode(hello_obj)))
-            for _, cb in ipairs(self.ready_listeners) do
+            for _, cb in ipairs(listeners('ready_listeners')) do
                 cb()
             end
         end
@@ -68,20 +89,16 @@ local function GMCP()
             local msg = _utf8_from(data)
             local mod, json_data = parse_gmcp(msg)
             self.recv_cache[mod] = json_data
-            store.session_write("__gmcp_recv_cache", json.encode(self.recv_cache))
+            store.world_write("__gmcp_recv_cache", json.encode(self.recv_cache))
             if self.echo_gmcp then
                 blight.output("[GMCP]: " .. msg)
             end
-            if self.receivers[mod] ~= nil then
-                for _, cb in ipairs(self.receivers[mod]) do
-                    cb(json_data)
-                end
-            end
+            for _, cb in ipairs(listeners('receivers', mod)) do cb(json_data) end
         end
     end
 
     local echo = function(enabled)
-        store.session_write("__echo_gmcp", tostring(enabled))
+        store.world_write("__echo_gmcp", tostring(enabled))
         self.echo_gmcp = enabled
     end
 
@@ -97,7 +114,7 @@ local function GMCP()
         if self.receivers[mod] == nil then
             self.receivers[mod] = {}
         end
-        table.insert(self.receivers[mod], callback)
+        table.insert(self.receivers[mod], _scope.wrap(callback))
         if self.recv_cache[mod] ~= nil then
             callback(self.recv_cache[mod])
         end
@@ -108,7 +125,7 @@ local function GMCP()
     end
 
     local on_ready = function(cb)
-        table.insert(self.ready_listeners, cb)
+        table.insert(self.ready_listeners, _scope.wrap(cb))
         if self.gmcp_ready then
             cb()
         end
@@ -117,8 +134,15 @@ local function GMCP()
     local _reset = function()
         self.gmcp_ready = false
         self.recv_cache = {}
-        store.session_write("__gmcp_recv_cache", "{}")
-        store.session_write("__gmcp_ready", tostring(false))
+        store.world_write("__gmcp_recv_cache", "{}")
+        store.world_write("__gmcp_ready", tostring(false))
+    end
+
+    local function cleanup_world(world)
+        local state = states[world]
+        if state then
+            state.ready_listeners = {}; state.receivers = {}
+        end
     end
 
     return {
@@ -132,6 +156,7 @@ local function GMCP()
         _on_enable = _on_enable,
         _on_disable = _on_disable,
         _reset = _reset,
+        _cleanup_world = cleanup_world,
     }
 end
 

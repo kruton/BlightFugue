@@ -16,10 +16,21 @@ pub enum TelnetMode {
     UnterminatedPrompt,
 }
 
+struct NetworkSender {
+    writer: Sender<Event>,
+    world: String,
+    id: u64,
+}
+impl NetworkSender {
+    fn send(&self, event: Event) -> Result<(), std::sync::mpsc::SendError<Event>> {
+        self.writer
+            .send(Event::Network(self.world.clone(), self.id, Box::new(event)))
+    }
+}
 pub struct TelnetHandler {
     world_name: String,
     parser: Arc<Mutex<Parser>>,
-    main_writer: Sender<Event>,
+    main_writer: NetworkSender,
     output_buffer: Arc<Mutex<OutputBuffer>>,
     mode: TelnetMode,
     will_ga: bool,
@@ -30,10 +41,15 @@ impl TelnetHandler {
     pub fn new(world_name: String, session: &Session) -> Self {
         let worlds = session.world_manager.lock().unwrap();
         let world = worlds.worlds.get(&world_name).unwrap();
+        let id = world.connection.lock().unwrap().id;
         Self {
-            world_name,
+            world_name: world_name.clone(),
             parser: world.telnet_parser.clone(),
-            main_writer: session.main_writer.clone(),
+            main_writer: NetworkSender {
+                writer: session.main_writer.clone(),
+                world: world_name.clone(),
+                id,
+            },
             output_buffer: world.output_buffer.clone(),
             mode: TelnetMode::UnterminatedPrompt,
             will_ga: false,
@@ -237,7 +253,7 @@ mod test {
     #[test]
     fn test_toggle_terminated_prompt() {
         let (session, _reader, _timer_reader) = build_session();
-        let mut th = TelnetHandler::new("default".to_string(), &session);
+        let mut th = TelnetHandler::new(crate::session::CONSOLE.to_string(), &session);
 
         assert_eq!(th.mode, TelnetMode::UnterminatedPrompt);
         th.toggle_ga(true);
@@ -253,7 +269,7 @@ mod test {
     #[test]
     fn test_toggle_ga_only() {
         let (session, _reader, _timer_reader) = build_session();
-        let mut th = TelnetHandler::new("default".to_string(), &session);
+        let mut th = TelnetHandler::new(crate::session::CONSOLE.to_string(), &session);
 
         assert_eq!(th.mode, TelnetMode::UnterminatedPrompt);
         th.toggle_ga(true);
@@ -265,7 +281,7 @@ mod test {
     #[test]
     fn test_toggle_eor_only() {
         let (session, _reader, _timer_reader) = build_session();
-        let mut th = TelnetHandler::new("default".to_string(), &session);
+        let mut th = TelnetHandler::new(crate::session::CONSOLE.to_string(), &session);
 
         assert_eq!(th.mode, TelnetMode::UnterminatedPrompt);
         th.toggle_eor(true);
@@ -277,7 +293,7 @@ mod test {
     #[test]
     fn test_parse_plain_text() {
         let (session, reader, _timer_reader) = build_session();
-        let mut th = TelnetHandler::new("default".to_string(), &session);
+        let mut th = TelnetHandler::new(crate::session::CONSOLE.to_string(), &session);
 
         let result = th.parse(b"Hello, World!");
         assert!(result.is_none());
@@ -298,7 +314,7 @@ mod test {
     #[test]
     fn test_handle_prompt_unterminated() {
         let (session, reader, _timer_reader) = build_session();
-        let mut th = TelnetHandler::new("default".to_string(), &session);
+        let mut th = TelnetHandler::new(crate::session::CONSOLE.to_string(), &session);
 
         // Put some data in the output buffer
         th.parse(b"prompt> ");

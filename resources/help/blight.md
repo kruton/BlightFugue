@@ -209,9 +209,16 @@ Registers a function to be called when blightmud exits
 
 ***blight.previous_world()***
 
-Switch to the next or previous world in alphabetical order, wrapping at either
-end. Disconnected worlds are included so their scrollback remains accessible.
-With one world, the active world stays the same. By default, Alt-Left selects
-the previous world and Alt-Right selects the next world.
+Cycle through open buffers in opening order, including disconnected worlds and the permanent console. Alt-Left selects the previous buffer and Alt-Right selects the next.
 
 These functions queue a switch, just like `blight.switch_world(name)`.
+
+***blight.show_console()*** displays the permanent client console.
+
+***blight.next_activity()*** selects the oldest unread activity, or the previously displayed buffer if none remains.
+
+***blight.active_world()*** reports the displayed world; ***blight.current_world()*** reports a callback's source world. Both return nil for the console. See `/help worlds` for ownership and world-scoped UI behavior.
+
+***blight.with_world(name, callback)*** runs a callback in a specific world.
+
+***blight.with_foreground(callback)*** runs a callback in the displayed buffer. Both helpers return the callback's results and restore the caller's context even if the callback raises an error. See `/help worlds` for examples.

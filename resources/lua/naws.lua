@@ -1,6 +1,6 @@
 -- See https://www.rfc-editor.org/rfc/rfc1073.html
 local NAWS_PROTOCOL = 31
-local naws_enabled = false
+local naws_enabled = {}
 
 -- Return table with the network byte order (e.g. big endian) encoding of the
 -- width and height given.
@@ -30,7 +30,7 @@ core.enable_protocol(NAWS_PROTOCOL)
 core.on_protocol_enabled(function(proto)
     if proto == NAWS_PROTOCOL then
         mud.add_tag("NAWS")
-        naws_enabled = true
+        naws_enabled[blight.current_world() or "\0console"] = true
         send_dimensions(blight.terminal_dimensions())
     end
 end)
@@ -38,13 +38,15 @@ end)
 core.on_protocol_disabled(function(proto)
     if proto == NAWS_PROTOCOL then
         mud.remove_tag("NAWS")
-        naws_enabled = false
+        naws_enabled[blight.current_world() or "\0console"] = nil
     end
 end)
 
 -- When dimensions change, send an updated NAWS message when enabled.
 blight.on_dimensions_change(function(width, height)
-    if naws_enabled then
-        send_dimensions(width, height)
+    for world in pairs(naws_enabled) do
+        blight.with_world(world, function() send_dimensions(width, height) end)
     end
 end)
+
+mud.on_disconnect(function() naws_enabled[blight.current_world() or "\0console"] = nil end)

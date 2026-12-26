@@ -12,7 +12,6 @@ use crate::{
 };
 use libmudtelnet::{bytes::Bytes, events::TelnetEvents};
 use log::debug;
-use std::sync::atomic::Ordering;
 use std::thread::JoinHandle;
 use std::{
     error::Error,
@@ -67,6 +66,14 @@ pub enum TabCommand {
 #[derive(Debug, PartialEq, Clone)]
 #[allow(clippy::enum_variant_names)]
 pub enum Event {
+    Scoped(String, Box<Event>),
+    Owned(String, u64, u64, Box<Event>),
+    Network(String, u64, Box<Event>),
+    ReloadWorld(String),
+    RetryConnect(String, u64, u64),
+    RetryBlocked(String),
+    NextActivity,
+    UiCommand(crate::lua::UiEvent),
     AddTag(String),
     SwitchWorld(String),
     CycleWorld(bool),
@@ -74,10 +81,11 @@ pub enum Event {
     ClearTags,
     ClearTimers,
     Connect(Connection),
-    Connected(String, u16),
-    ConnectionFailed(String, u16, String),
-    WorldInfo(String, u16, String),
-    Disconnected(String, u16),
+    ConnectBackground(Connection),
+    Connected(String, u64),
+    ConnectionFailed(String, u64, String),
+    WorldInfo(String, u64, String),
+    Disconnected(String, u64),
     CloseWorld(Option<String>),
     DisableProto(u8),
     Disconnect(Option<String>),
@@ -195,12 +203,16 @@ impl EventHandler {
     /// non-active tab's filter are appended to that tab's history (for
     /// future scroll-back), and `gag_main=true` tabs suppress the line
     /// from main entirely.
-    fn route_and_print(
+    pub(crate) fn route_and_print(
         &self,
         world_name: &str,
         line: &Line,
         screen: &mut Box<dyn UserInterface>,
     ) -> bool {
+        if !self.session.current_line(line) {
+            return false;
+        }
+        let world_name = line.world.as_deref().unwrap_or(world_name);
         let (is_active_world, tab_set_arc) = {
             let worlds = self.session.world_manager.lock().unwrap();
             let is_active = world_name.is_empty() || worlds.active_world == world_name;
@@ -235,7 +247,28 @@ impl EventHandler {
                 render
             } else {
                 if let Ok(mut tab_set) = tab_set_arc.lock() {
+                    let first = tab_set.activity.lock().unwrap().unread() == 0;
                     tab_set.route_background(line);
+                    drop(tab_set);
+                    if !line.flags.gag {
+                        let policy = self
+                            .session
+                            .world_manager
+                            .lock()
+                            .unwrap()
+                            .worlds
+                            .get(world_name)
+                            .map(|w| w.options.notifications.clone())
+                            .unwrap_or_default();
+                        if policy == "speech" {
+                            self.session.tts_ctrl.lock().unwrap().speak_line(line);
+                        } else if policy == "first-activity" && first {
+                            let _ = self.session.main_writer.send(Event::Scoped(
+                                crate::session::CONSOLE.into(),
+                                Box::new(Event::Info(format!("Activity in {world_name}"))),
+                            ));
+                        }
+                    }
                 }
                 false
             }
@@ -244,7 +277,7 @@ impl EventHandler {
         }
     }
 
-    fn world_info(&self, world: &str, message: &str, screen: &mut Box<dyn UserInterface>) {
+    fn display_info(&self, world: &str, message: &str, screen: &mut Box<dyn UserInterface>) {
         let mut line = Line::from(format!("[**] {message}"));
         line.world = Some(world.to_string());
         let is_active_world = self.session.active_world_name() == world;
@@ -256,7 +289,17 @@ impl EventHandler {
         }
     }
 
-    fn current_connection(&self, name: &str, id: u16) -> bool {
+    fn world_info(&self, world: &str, message: &str, screen: &mut Box<dyn UserInterface>) {
+        let _ = self
+            .session
+            .world_logger(world)
+            .lock()
+            .unwrap()
+            .log_str(&format!("[**] {message}"));
+        self.display_info(world, message, screen);
+    }
+
+    fn current_connection(&self, name: &str, id: u64) -> bool {
         self.session
             .world_manager
             .lock()
@@ -275,6 +318,8 @@ impl EventHandler {
             };
             let was_open = world.connecting || world.connection.lock().unwrap().connected();
             world.connecting = false;
+            world.retry_pending = false;
+            world.retry_epoch += 1;
             world.close_requested = false;
             let mut buffer = world.output_buffer.lock().unwrap();
             let partial = if buffer.has_new_data() && buffer.len() > 0 {
@@ -286,6 +331,14 @@ impl EventHandler {
         };
         if let Some(line) = partial {
             self.route_and_print(name, &line, screen);
+        }
+        if was_open {
+            let _ = self
+                .session
+                .world_logger(name)
+                .lock()
+                .unwrap()
+                .log_str(&format!("[**] Disconnected from {name}"));
         }
         self.session.disconnect(Some(name));
         {
@@ -306,8 +359,20 @@ impl EventHandler {
             }
         }
         if was_open {
-            self.world_info(name, &format!("Disconnected from {name}"), screen);
+            self.world_info(
+                name,
+                &format!(
+                    "Disconnected from {}",
+                    if name == crate::session::CONSOLE {
+                        "console"
+                    } else {
+                        name
+                    }
+                ),
+                screen,
+            );
             if let Ok(mut script) = self.session.lua_script.lock() {
+                script.set_event_world(Some(name));
                 script.on_disconnect();
                 for line in script.get_output_lines() {
                     self.route_and_print(name, &line, screen);
@@ -322,7 +387,307 @@ impl EventHandler {
         Ok(())
     }
 
+    pub fn activity_summary(&self) -> String {
+        let worlds = self.session.world_manager.lock().unwrap();
+        worlds
+            .order
+            .iter()
+            .filter_map(|name| {
+                worlds.worlds.get(name).map(|world| {
+                    let state = if name == crate::session::CONSOLE {
+                        ""
+                    } else if world.connecting {
+                        "connecting"
+                    } else if world.retry_pending {
+                        "retrying"
+                    } else if world.connection.lock().unwrap().connected() {
+                        "connected"
+                    } else {
+                        "disconnected"
+                    };
+                    let unread = world
+                        .tab_set
+                        .lock()
+                        .unwrap()
+                        .activity
+                        .lock()
+                        .unwrap()
+                        .unread();
+                    let label = if name == crate::session::CONSOLE {
+                        "console"
+                    } else {
+                        name
+                    };
+                    let label = if unread > 0 {
+                        format!("{label} {state} +{unread}")
+                    } else {
+                        format!("{label} {state}").trim().to_string()
+                    };
+                    if *name == worlds.active_world {
+                        format!("[{label}]")
+                    } else {
+                        label
+                    }
+                })
+            })
+            .collect::<Vec<_>>()
+            .join(" | ")
+    }
+
+    pub fn next_activity(&self, screen: &mut Box<dyn UserInterface>) -> Result {
+        let target = {
+            let worlds = self.session.world_manager.lock().unwrap();
+            worlds
+                .order
+                .iter()
+                .filter(|n| **n != worlds.active_world)
+                .filter_map(|name| {
+                    worlds.worlds.get(name).and_then(|w| {
+                        w.tab_set
+                            .lock()
+                            .unwrap()
+                            .activity
+                            .lock()
+                            .unwrap()
+                            .first()
+                            .map(|first| (first, name.clone()))
+                    })
+                })
+                .min_by_key(|(first, _)| *first)
+                .map(|(_, name)| name)
+                .or_else(|| worlds.previous.last().cloned())
+                .unwrap_or_else(|| worlds.active_world.clone())
+        };
+        self.switch_to_world(&target, screen)
+    }
+
+    pub fn reload_world(&mut self, name: &str, screen: &mut Box<dyn UserInterface>) -> Result {
+        let path = {
+            let worlds = self.session.world_manager.lock().unwrap();
+            worlds
+                .worlds
+                .get(name)
+                .and_then(|w| w.options.script.clone())
+        };
+        let mut script = self.session.lua_script.lock().unwrap();
+        script.cleanup_world(name)?;
+        if let Some(path) = path {
+            script.set_event_world(Some(name));
+            if let Err(error) = script.load_script(&path) {
+                script.cleanup_world(name)?;
+                script.discard_world_output(name);
+                self.world_info(name, &format!("Script load failed: {error}"), screen);
+                return Err(error);
+            }
+        }
+        for line in script.get_output_lines() {
+            self.route_and_print(name, &line, screen);
+        }
+        Ok(())
+    }
+
+    fn schedule_retry(&self, name: &str) {
+        let scheduled = {
+            let mut worlds = self.session.world_manager.lock().unwrap();
+            if worlds.shutting_down {
+                return;
+            }
+            let Some(world) = worlds.worlds.get_mut(name) else {
+                return;
+            };
+            if !world.options.reconnect || world.retry_blocked || world.close_requested {
+                return;
+            }
+            world.retry_pending = true;
+            world.retry_epoch += 1;
+            let scheduled = (world.id, world.retry_epoch, world.retry_delay);
+            world.retry_delay = (world.retry_delay * 2).min(60);
+            scheduled
+        };
+        let writer = self.session.main_writer.clone();
+        let name = name.to_string();
+        thread::spawn(move || {
+            thread::sleep(std::time::Duration::from_secs(scheduled.2));
+            let _ = writer.send(Event::RetryConnect(name, scheduled.0, scheduled.1));
+        });
+    }
+
+    pub fn retry_world(
+        &mut self,
+        name: &str,
+        id: u64,
+        epoch: u64,
+        screen: &mut Box<dyn UserInterface>,
+    ) -> Result {
+        let definition = {
+            let mut worlds = self.session.world_manager.lock().unwrap();
+            if worlds.shutting_down {
+                return Ok(());
+            }
+            let Some(world) = worlds.worlds.get_mut(name) else {
+                return Ok(());
+            };
+            if world.id != id || !world.retry_pending || world.retry_epoch != epoch {
+                return Ok(());
+            }
+            world.retry_pending = false;
+            world.definition.clone()
+        };
+        if let Some(definition) = definition {
+            self.begin_connect(definition, false, screen)?;
+        }
+        Ok(())
+    }
+
+    fn begin_connect(
+        &mut self,
+        connection: Connection,
+        select: bool,
+        screen: &mut Box<dyn UserInterface>,
+    ) -> Result {
+        let world_name = connection.name.clone().unwrap_or_else(|| {
+            if connection.host.contains(':') {
+                format!("[{}]:{}", connection.host, connection.port)
+            } else {
+                format!("{}:{}", connection.host, connection.port)
+            }
+        });
+        let display_name = world_name.clone();
+        let world_name = {
+            let worlds = self.session.world_manager.lock().unwrap();
+            let existing = worlds
+                .order
+                .iter()
+                .find(|key| {
+                    worlds
+                        .worlds
+                        .get(*key)
+                        .and_then(|w| w.definition.as_ref())
+                        .is_some_and(|definition| {
+                            if connection.name.is_some() {
+                                definition.name == connection.name
+                            } else {
+                                definition.name.is_none()
+                                    && definition.host == connection.host
+                                    && definition.port == connection.port
+                            }
+                        })
+                })
+                .cloned();
+            if let Some(key) = existing {
+                key
+            } else {
+                let mut key = world_name.clone();
+                let mut suffix = 2;
+                while worlds.worlds.contains_key(&key) {
+                    key = format!("{world_name}#{suffix}");
+                    suffix += 1;
+                }
+                key
+            }
+        };
+        let (already_open, load_script) = {
+            let mut worlds = self.session.world_manager.lock().unwrap();
+            worlds.ensure_world(&world_name, self.session._codec);
+            let world = worlds.worlds.get_mut(&world_name).unwrap();
+            world.name = display_name;
+            let open = world.connecting
+                || world.retry_pending
+                || world.connection.lock().unwrap().connected();
+            if !open {
+                world.definition = Some(connection.clone());
+                world.options = connection.options.clone();
+            }
+            (open, !world.script_loaded)
+        };
+        if select {
+            self.switch_to_world(&world_name, screen)?;
+        }
+        if already_open {
+            return Ok(());
+        }
+        if load_script {
+            if self.reload_world(&world_name, screen).is_err() {
+                return Ok(());
+            }
+            self.session
+                .world_manager
+                .lock()
+                .unwrap()
+                .worlds
+                .get_mut(&world_name)
+                .unwrap()
+                .script_loaded = true;
+        }
+        let mut pending = crate::net::MudConnection::new();
+        pending.host = connection.host.clone();
+        pending.port = connection.port;
+        pending.tls = connection.tls;
+        pending.tls_validation = connection.verify_cert.into();
+        pending.name = connection.name.clone();
+        pending.keepalive = connection
+            .options
+            .settings
+            .get("keepalive_enabled")
+            .copied();
+        {
+            let mut worlds = self.session.world_manager.lock().unwrap();
+            let defaults = worlds.supported_protocols.clone();
+            let world = worlds.worlds.get_mut(&world_name).unwrap();
+            *world.connection.lock().unwrap() = crate::net::MudConnection::new();
+            {
+                let mut conn = world.connection.lock().unwrap();
+                conn.id = pending.id;
+                conn.host = pending.host.clone();
+                conn.port = pending.port;
+                conn.tls = pending.tls;
+                conn.tls_validation = pending.tls_validation;
+                conn.name = pending.name.clone();
+            }
+            world.connecting = true;
+            world.close_requested = false;
+            world.retry_pending = false;
+            world.retry_blocked = false;
+            let mut parser = world.telnet_parser.lock().unwrap();
+            *parser = libmudtelnet::Parser::with_support_and_capacity(
+                crate::net::BUFFER_SIZE,
+                crate::session::build_compatibility_table(),
+            );
+            for proto in connection
+                .options
+                .protocols
+                .clone()
+                .unwrap_or_else(|| defaults.into_iter().collect())
+            {
+                parser.options.support(proto);
+            }
+            let codec = connection
+                .options
+                .codec
+                .as_ref()
+                .and_then(|c| encoding_rs::Encoding::for_label(c.as_bytes()))
+                .or(self.session._codec);
+            *world.output_buffer.lock().unwrap() =
+                crate::net::OutputBuffer::new(&crate::net::TelnetMode::UnterminatedPrompt, codec);
+        }
+        if self.session.active_world_name() == world_name {
+            screen.set_host(&connection.host, connection.port)?;
+        }
+        spawn_connect_thread(self.session.clone(), world_name, pending);
+        Ok(())
+    }
+
     fn close_world(&mut self, name: &str, screen: &mut Box<dyn UserInterface>) -> Result {
+        if name == crate::session::CONSOLE {
+            return Ok(());
+        }
+        {
+            let mut worlds = self.session.world_manager.lock().unwrap();
+            if let Some(world) = worlds.worlds.get_mut(name) {
+                world.retry_pending = false;
+                world.retry_epoch += 1;
+            }
+        }
         {
             let mut worlds = self.session.world_manager.lock().unwrap();
             let Some(world) = worlds.worlds.get_mut(name) else {
@@ -349,9 +714,11 @@ impl EventHandler {
                 .tab_set
                 .lock()
                 .unwrap()
-                .list()
-                .iter()
-                .any(|t| t.unread > 0);
+                .activity
+                .lock()
+                .unwrap()
+                .unread()
+                > 0;
             unread
         };
         if was_open && unread {
@@ -360,37 +727,16 @@ impl EventHandler {
         // Switch before removal so the UI's history belongs to the right world.
         if self.session.active_world_name() == name {
             let next = {
-                let mut worlds = self.session.world_manager.lock().unwrap();
-                if worlds.worlds.len() == 1 {
-                    if name == "default" {
-                        // Keep an empty offline buffer when the final world closes.
-                        worlds.worlds.insert(
-                            "default".into(),
-                            crate::session::World::new("default", self.session._codec, true),
-                        );
-                        drop(worlds);
-                        screen.swap_history(crate::ui::History::new())?;
-                        screen.set_host("", 0)?;
-                        screen.clear_tags()?;
-                        screen.print_prompt(&Line::from(""));
-                        self.refresh_tab_indicator(screen);
-                        return Ok(());
-                    }
-                    worlds.worlds.insert(
-                        "default".into(),
-                        crate::session::World::new("default", self.session._codec, false),
-                    );
-                }
+                let worlds = self.session.world_manager.lock().unwrap();
                 worlds.adjacent_world(true).unwrap()
             };
             self.switch_to_world(&next, screen)?;
         }
-        self.session
-            .world_manager
-            .lock()
-            .unwrap()
-            .worlds
-            .remove(name);
+        self.session.lua_script.lock().unwrap().forget_world(name)?;
+        let mut worlds = self.session.world_manager.lock().unwrap();
+        worlds.worlds.remove(name);
+        worlds.order.retain(|n| n != name);
+        worlds.previous.retain(|n| n != name);
         Ok(())
     }
 
@@ -398,6 +744,9 @@ impl EventHandler {
     /// any TabCommand mutation (Create / Switch / SetLabel / OutputTo)
     /// that changes user-visible state.
     fn refresh_tab_indicator(&self, screen: &mut Box<dyn UserInterface>) {
+        if self.session.context_world_name() != self.session.active_world_name() {
+            return;
+        }
         let tab_set_arc = self.session.active_world_tab_set();
         if let Ok(tab_set) = tab_set_arc.lock() {
             let _ = screen.set_tab_indicator(tab_set.list());
@@ -410,6 +759,10 @@ impl EventHandler {
         screen: &mut Box<dyn UserInterface>,
     ) -> Result {
         let worlds = self.session.world_manager.lock().unwrap();
+        let resolved = worlds
+            .resolve_world(target_world_name)
+            .unwrap_or_else(|| target_world_name.to_string());
+        let target_world_name = resolved.as_str();
         if worlds.active_world == target_world_name {
             return Ok(());
         }
@@ -442,13 +795,38 @@ impl EventHandler {
             old_world.status_lines = old_status_lines;
         }
 
-        // 2. Set active_world
+        let mut buffer = self.session.command_buffer.lock().unwrap();
         let mut worlds = self.session.world_manager.lock().unwrap();
+        let next = worlds
+            .worlds
+            .get_mut(target_world_name)
+            .unwrap()
+            .draft
+            .take()
+            .unwrap_or_else(|| {
+                crate::ui::CommandBuffer::new(
+                    self.session.tts_ctrl.clone(),
+                    self.session.lua_script.clone(),
+                    true,
+                )
+            });
+        let old = std::mem::replace(&mut *buffer, next);
+        worlds.worlds.get_mut(&active).unwrap().draft = Some(old);
+        *self.session.prompt_input.lock().unwrap() = buffer.get_masked_buffer();
+        worlds.previous.retain(|name| name != target_world_name);
+        worlds.previous.push(active);
         worlds.active_world = target_world_name.to_string();
+        drop(buffer);
         let new_world = worlds.worlds.get_mut(target_world_name).unwrap();
         new_world.unread_prompt = false;
         let new_tab_set = new_world.tab_set.clone();
         let status_lines = new_world.status_lines.clone();
+        let status_height = new_world.display.status_height;
+        let top_area = new_world.top_area.clone();
+        let tags = new_world.tags.clone();
+        let tag_mask = new_world.display.tag_mask.clone();
+        let show_tags = new_world.display.show_tags;
+        let history_capacity = new_world.display.history_capacity;
         let prompt = new_world.prompt.clone();
         let conn = new_world.connection.lock().unwrap();
         let host = conn.host.clone();
@@ -457,15 +835,33 @@ impl EventHandler {
         drop(worlds);
 
         // 3. Take active history from new world's TabSet and install in screen
-        let new_history = new_tab_set.lock().unwrap().take_active_history();
-        screen.swap_history(new_history)?;
+        let mut new_history = new_tab_set.lock().unwrap().take_active_history();
+        new_history.set_capacity(history_capacity);
+        screen.set_status_area_height(status_height)?;
         screen.swap_status_lines(status_lines)?;
+        screen.replace_top_area(top_area)?;
+        screen.set_show_tags(show_tags)?;
+        screen.set_tag_mask(tag_mask);
+        screen.set_history_capacity(history_capacity);
+        screen.clear_tags()?;
+        for tag in tags {
+            screen.add_tag(&tag)?;
+        }
+        let mut buffer = self.session.command_buffer.lock().unwrap();
+        buffer.enable_last_command(self.session.setting("last_command", target_world_name));
+        screen.print_prompt_input(&buffer.get_masked_buffer(), buffer.get_pos());
+        {
+            let mut script = self.session.lua_script.lock().unwrap();
+            script.set_prompt_content(buffer.get_masked_buffer(), buffer.get_pos());
+            script.set_prompt_mask_content(buffer.get_mask());
+        }
 
         // 4. Update host/port & tab indicator
         screen.set_host(&host, port)?;
         let tab_list = new_tab_set.lock().unwrap().list();
         screen.set_tab_indicator(tab_list)?;
         screen.print_prompt(&prompt);
+        screen.swap_history(new_history)?;
 
         Ok(())
     }
@@ -475,14 +871,30 @@ impl EventHandler {
         event: Event,
         screen: &mut Box<dyn UserInterface>,
     ) -> Result {
+        let event = {
+            let worlds = self.session.world_manager.lock().unwrap();
+            let resolve =
+                |name: Option<String>| name.map(|n| worlds.resolve_world(&n).unwrap_or(n));
+            match event {
+                Event::ServerSend(world, data) => Event::ServerSend(resolve(world), data),
+                Event::ServerInput(world, line) => Event::ServerInput(resolve(world), line),
+                Event::Disconnect(world) => Event::Disconnect(resolve(world)),
+                Event::CloseWorld(world) => Event::CloseWorld(resolve(world)),
+                Event::Reconnect(world) => Event::Reconnect(resolve(world)),
+                event => event,
+            }
+        };
         match event {
             Event::ServerSend(world_name, data) => {
                 debug!("Sending: {:?}", data);
                 let writer = {
                     let worlds = self.session.world_manager.lock().unwrap();
-                    let target_world = world_name
-                        .clone()
-                        .unwrap_or_else(|| worlds.active_world.clone());
+                    let target_world = world_name.clone().unwrap_or_else(|| {
+                        worlds
+                            .event_world
+                            .clone()
+                            .unwrap_or_else(|| worlds.active_world.clone())
+                    });
                     worlds
                         .worlds
                         .get(&target_world)
@@ -491,92 +903,126 @@ impl EventHandler {
                 if let Some(writer) = writer {
                     let _ = writer.send(Some(data));
                 } else {
-                    screen.print_error("No active session. Use '/connect <host> <port>' to connect. '/help' for more commands.");
+                    self.world_info(
+                        &world_name.unwrap_or_else(|| self.session.context_world_name()),
+                        "Cannot send: this world is disconnected or still connecting",
+                        screen,
+                    );
                 }
                 Ok(())
             }
             Event::ServerInput(world_name, mut line) => {
-                let (target_world, output_buffer, telnet_parser) = {
+                let (target_world, output_buffer, telnet_parser, attempt) = {
                     let worlds = self.session.world_manager.lock().unwrap();
-                    let target = world_name
-                        .clone()
-                        .unwrap_or_else(|| worlds.active_world.clone());
+                    let target = world_name.clone().unwrap_or_else(|| {
+                        worlds
+                            .event_world
+                            .clone()
+                            .unwrap_or_else(|| worlds.active_world.clone())
+                    });
                     if let Some(world) = worlds.worlds.get(&target) {
                         (
                             target,
                             world.output_buffer.clone(),
                             world.telnet_parser.clone(),
+                            world.connection.lock().unwrap().id,
                         )
                     } else {
                         return Ok(());
                     }
                 };
 
+                line.world = Some(target_world.clone());
                 if let Ok(script) = self.session.lua_script.lock() {
                     {
                         let mut out_buf = output_buffer.lock().unwrap();
                         out_buf.input_sent();
                     }
                     script.on_mud_input(&mut line);
-                    if self.session.echo_input.load(Ordering::Relaxed) {
-                        screen.print_send(&line);
+                    if self.session.setting("echo_input", &target_world) {
+                        if self.session.active_world_name() == target_world {
+                            screen.print_send(&line);
+                        }
                     }
-                    if let Ok(mut logger) = self.session.logger.lock() {
+                    if let Ok(mut logger) = self.session.world_logger(&target_world).lock() {
                         logger.log_line("> ", &line)?;
                     }
                     if !line.flags.matched {
+                        if !self.session.connected(Some(&target_world)) {
+                            self.world_info(
+                                &target_world,
+                                "Cannot send: this world is disconnected or still connecting",
+                                screen,
+                            );
+                            if line.flags.source.as_deref() == Some("user") {
+                                if self.session.active_world_name() == target_world {
+                                    let mut draft = self.session.command_buffer.lock().unwrap();
+                                    draft.restore_submission(line.line());
+                                    self.session.main_writer.send(Event::Scoped(
+                                        target_world.clone(),
+                                        Box::new(Event::UserInputBuffer(
+                                            draft.get_masked_buffer(),
+                                            draft.get_pos(),
+                                        )),
+                                    ))?;
+                                } else {
+                                    let mut worlds = self.session.world_manager.lock().unwrap();
+                                    if let Some(world) = worlds.worlds.get_mut(&target_world) {
+                                        let draft = world.draft.get_or_insert_with(|| {
+                                            crate::ui::CommandBuffer::new(
+                                                self.session.tts_ctrl.clone(),
+                                                self.session.lua_script.clone(),
+                                                true,
+                                            )
+                                        });
+                                        draft.restore_submission(line.line());
+                                    }
+                                }
+                            }
+                            return Ok(());
+                        }
                         if let Ok(mut parser) = telnet_parser.lock() {
                             if let TelnetEvents::DataSend(buffer) = parser.send_text(line.line()) {
-                                let data = if let Some(codec) = self.session._codec {
+                                let codec = self
+                                    .session
+                                    .world_manager
+                                    .lock()
+                                    .unwrap()
+                                    .worlds
+                                    .get(&target_world)
+                                    .and_then(|w| {
+                                        w.options.codec.as_ref().and_then(|c| {
+                                            encoding_rs::Encoding::for_label(c.as_bytes())
+                                        })
+                                    })
+                                    .or(self.session._codec);
+                                let data = if let Some(codec) = codec {
                                     let text = std::str::from_utf8(&buffer).unwrap_or_default();
                                     let (encoded, _, _) = codec.encode(text);
                                     Bytes::copy_from_slice(&encoded)
                                 } else {
                                     buffer
                                 };
-                                self.session
-                                    .main_writer
-                                    .send(Event::ServerSend(Some(target_world), data))?;
+                                self.session.main_writer.send(Event::Network(
+                                    target_world.clone(),
+                                    attempt,
+                                    Box::new(Event::ServerSend(Some(target_world.clone()), data)),
+                                ))?;
                             }
                         }
                     }
                     script.get_output_lines().iter().for_each(|l| {
-                        screen.print_output(l);
+                        self.route_and_print(
+                            l.world.as_deref().unwrap_or(&target_world),
+                            l,
+                            screen,
+                        );
                     });
                 }
                 Ok(())
             }
-            Event::Connect(connection) => {
-                let world_name = connection
-                    .name
-                    .clone()
-                    .unwrap_or_else(|| connection.host.clone());
-                self.disconnect_world(&world_name, screen)?;
-                let mut pending = crate::net::MudConnection::new();
-                pending.host = connection.host.clone();
-                pending.port = connection.port;
-                pending.tls = connection.tls;
-                pending.tls_validation = connection.verify_cert.into();
-                pending.name = connection.name.clone();
-                {
-                    let mut worlds = self.session.world_manager.lock().unwrap();
-                    worlds.ensure_world(&world_name, self.session._codec);
-                    let world = worlds.worlds.get_mut(&world_name).unwrap();
-                    let mut conn = world.connection.lock().unwrap();
-                    conn.id = pending.id;
-                    conn.host = pending.host.clone();
-                    conn.port = pending.port;
-                    conn.tls = pending.tls;
-                    conn.tls_validation = pending.tls_validation;
-                    conn.name = pending.name.clone();
-                    world.connecting = true;
-                    world.close_requested = false;
-                }
-                self.switch_to_world(&world_name, screen)?;
-                screen.set_host(&connection.host, connection.port)?;
-                spawn_connect_thread(self.session.clone(), world_name, pending);
-                Ok(())
-            }
+            Event::ConnectBackground(connection) => self.begin_connect(connection, false, screen),
+            Event::Connect(connection) => self.begin_connect(connection, true, screen),
             Event::Connected(world_name, id) => {
                 if !self.current_connection(&world_name, id) {
                     return Ok(());
@@ -588,6 +1034,7 @@ impl EventHandler {
                         return Ok(());
                     }
                     world.connecting = false;
+                    world.retry_delay = 1;
                 }
                 let (writer, reader): (Sender<Option<Bytes>>, Receiver<Option<Bytes>>) = channel();
                 let (waking_sender_tx, waking_sender_rx): (
@@ -663,6 +1110,7 @@ impl EventHandler {
                         name,
                         id,
                     };
+                    script.set_event_world(Some(&world_name));
                     script.on_connect(info);
                     for line in script.get_output_lines() {
                         self.route_and_print(&world_name, &line, screen);
@@ -688,10 +1136,16 @@ impl EventHandler {
                     screen,
                 );
                 if let Ok(mut script) = self.session.lua_script.lock() {
+                    script.set_event_world(Some(&world_name));
                     script.on_connection_failed();
                     for line in script.get_output_lines() {
                         self.route_and_print(&world_name, &line, screen);
                     }
+                }
+                if !error.to_ascii_lowercase().contains("certificate")
+                    && !error.to_ascii_lowercase().contains("tls")
+                {
+                    self.schedule_retry(&world_name);
                 }
                 Ok(())
             }
@@ -707,38 +1161,34 @@ impl EventHandler {
                         self.close_world(&world_name, screen)?;
                     } else {
                         self.disconnect_world(&world_name, screen)?;
+                        self.schedule_retry(&world_name);
                     }
                 }
                 Ok(())
             }
             Event::Disconnect(world_name) => {
-                let name = world_name.unwrap_or_else(|| self.session.active_world_name());
+                let name = world_name.unwrap_or_else(|| self.session.context_world_name());
                 self.disconnect_world(&name, screen)
             }
             Event::CloseWorld(world_name) => {
-                let name = world_name.unwrap_or_else(|| self.session.active_world_name());
+                let name = world_name.unwrap_or_else(|| self.session.context_world_name());
                 self.close_world(&name, screen)
             }
             Event::Reconnect(world_name) => {
-                let host = self.session.host(world_name.as_deref());
-                let port = self.session.port(world_name.as_deref());
-                let tls = self.session.tls(world_name.as_deref());
-                let verify = self.session.verify_cert(world_name.as_deref());
-                let wname = world_name.unwrap_or_else(|| {
-                    self.session
-                        .world_manager
-                        .lock()
-                        .unwrap()
-                        .active_world
-                        .clone()
-                });
-                if !host.is_empty() {
-                    self.disconnect_world(&wname, screen)?;
-                    let mut conn = Connection::new(&host, port, tls, verify);
-                    conn.name = Some(wname);
-                    self.session.main_writer.send(Event::Connect(conn))?;
+                let name = world_name.unwrap_or_else(|| self.session.context_world_name());
+                let definition = self
+                    .session
+                    .world_manager
+                    .lock()
+                    .unwrap()
+                    .worlds
+                    .get(&name)
+                    .and_then(|w| w.definition.clone());
+                if let Some(definition) = definition {
+                    self.disconnect_world(&name, screen)?;
+                    self.begin_connect(definition, false, screen)?;
                 } else {
-                    screen.print_error("Reconnect to what?");
+                    self.world_info(&name, "Reconnect to what?", screen);
                 }
                 Ok(())
             }
@@ -747,14 +1197,22 @@ impl EventHandler {
     }
 
     fn log_line(&self, prefix: &str, line: &Line) -> Result {
-        if let Ok(mut logger) = self.session.logger.lock() {
+        if let Ok(mut logger) = self
+            .session
+            .world_logger(&self.session.context_world_name())
+            .lock()
+        {
             logger.log_line(prefix, line)?;
         }
         Ok(())
     }
 
     fn log_str(&self, prefix: &str, line: &str) -> Result {
-        if let Ok(mut logger) = self.session.logger.lock() {
+        if let Ok(mut logger) = self
+            .session
+            .world_logger(&self.session.context_world_name())
+            .lock()
+        {
             logger.log_str(&format!("{prefix}{line}"))?;
         }
         Ok(())
@@ -762,7 +1220,27 @@ impl EventHandler {
 
     fn handle_logging(&self, event: Event) -> Result {
         match event {
-            Event::MudOutput(_, line) | Event::Output(line) => self.log_line("", &line),
+            Event::MudOutput(world, line) => {
+                self.session
+                    .world_logger(&world)
+                    .lock()
+                    .unwrap()
+                    .log_line("", &line)?;
+                Ok(())
+            }
+            Event::Output(line) => {
+                let world = line
+                    .world
+                    .as_deref()
+                    .map(str::to_string)
+                    .unwrap_or_else(|| self.session.context_world_name());
+                self.session
+                    .world_logger(&world)
+                    .lock()
+                    .unwrap()
+                    .log_line("", &line)?;
+                Ok(())
+            }
             Event::Error(line) => self.log_str("[!!] ", &line),
             Event::Info(line) => self.log_str("[**] ", &line),
             Event::Prompt(_, prompt) => {
@@ -773,11 +1251,142 @@ impl EventHandler {
         }
     }
 
+    pub fn handle_ui_event(
+        &self,
+        event: &Event,
+        screen: &mut Box<dyn UserInterface>,
+    ) -> AResult<bool> {
+        let name = self
+            .session
+            .world_manager
+            .lock()
+            .unwrap()
+            .event_world
+            .clone()
+            .unwrap_or_else(|| crate::session::CONSOLE.into());
+        let mut worlds = self.session.world_manager.lock().unwrap();
+        let Some(world) = worlds.worlds.get_mut(&name) else {
+            return Ok(false);
+        };
+        match event {
+            Event::ShowTags(show) => world.display.show_tags = *show,
+            Event::SetTagMask(mask) => {
+                world.display.tag_mask = mask.clone();
+                world
+                    .tab_set
+                    .lock()
+                    .unwrap()
+                    .update_histories(Some(mask.clone()), None);
+            }
+            Event::SetHistoryCapacity(capacity) => {
+                world.display.history_capacity = *capacity;
+                world
+                    .tab_set
+                    .lock()
+                    .unwrap()
+                    .update_histories(None, Some(*capacity));
+            }
+            Event::StatusAreaHeight(height) => world.display.status_height = *height,
+            Event::StatusLine(index, text) => {
+                world
+                    .status_lines
+                    .resize(world.status_lines.len().max(index + 1), None);
+                world.status_lines[*index] = Some(text.clone());
+            }
+            Event::TopLine(text) => {
+                if let Some(index) = world.top_area.find("host_status") {
+                    if let Some(text) = text {
+                        world.top_area.apply_opts(
+                            index,
+                            crate::ui::TopRowOpts {
+                                body: Some(crate::ui::TopRowBody::Text(text.clone())),
+                                ..Default::default()
+                            },
+                        );
+                    } else {
+                        world.top_area.reset_body(index);
+                    }
+                }
+            }
+            Event::SetTopRow(selector, options) => {
+                if let Some(index) = world.top_area.resolve(selector) {
+                    world.top_area.apply_opts(index, options.clone());
+                }
+            }
+            Event::ResetTopRow(selector) => {
+                if let Some(index) = world.top_area.resolve(selector) {
+                    world.top_area.reset_body(index);
+                }
+            }
+            Event::AddTopRow(options) => {
+                world.top_area.add_row(options.clone());
+            }
+            Event::RemoveTopRow(selector) => {
+                if let Some(index) = world.top_area.resolve(selector) {
+                    world.top_area.remove_row(index);
+                }
+            }
+            _ => return Ok(false),
+        }
+        let active = worlds.active_world == name;
+        drop(worlds);
+        if active {
+            match event {
+                Event::ShowTags(show) => screen.set_show_tags(*show)?,
+                Event::SetTagMask(mask) => screen.set_tag_mask(mask.clone()),
+                Event::SetHistoryCapacity(capacity) => screen.set_history_capacity(*capacity),
+                Event::StatusAreaHeight(height) => screen.set_status_area_height(*height)?,
+                Event::StatusLine(index, text) => screen.set_status_line(*index, text.clone())?,
+                Event::TopLine(text) => screen.set_top_line(text.clone())?,
+                Event::SetTopRow(selector, options) => {
+                    screen.set_top_row(selector.clone(), options.clone())?
+                }
+                Event::ResetTopRow(selector) => screen.reset_top_row(selector.clone())?,
+                Event::AddTopRow(options) => {
+                    screen.add_top_row(options.clone())?;
+                }
+                Event::RemoveTopRow(selector) => screen.remove_top_row(selector.clone())?,
+                _ => {}
+            }
+        }
+        Ok(true)
+    }
+
     pub fn handle_output_events(
         &self,
         event: Event,
         screen: &mut Box<dyn UserInterface>,
     ) -> Result {
+        let context = self.session.context_world_name();
+        if context != self.session.active_world_name() {
+            match &event {
+                Event::SetPromptMask(_) | Event::ClearPromptMask => {
+                    let mut worlds = self.session.world_manager.lock().unwrap();
+                    if let Some(world) = worlds.worlds.get_mut(&context) {
+                        let draft = world.draft.get_or_insert_with(|| {
+                            crate::ui::CommandBuffer::new(
+                                self.session.tts_ctrl.clone(),
+                                self.session.lua_script.clone(),
+                                true,
+                            )
+                        });
+                        if let Event::SetPromptMask(mask) = event {
+                            draft.set_mask(mask);
+                        } else {
+                            draft.clear_mask();
+                        }
+                    }
+                    return Ok(());
+                }
+                Event::UserInputBuffer(_, _) | Event::UserInputCursor(_) => return Ok(()),
+                _ => {}
+            }
+        }
+        if let Event::Output(line) = &event {
+            if !self.session.current_line(line) {
+                return Ok(());
+            }
+        }
         self.handle_logging(event.clone())?;
         match event {
             Event::MudOutput(ref world_name, mut line) => {
@@ -794,7 +1403,10 @@ impl EventHandler {
                 Ok(())
             }
             Event::Output(line) => {
-                let active = self.session.active_world_name();
+                let active = line
+                    .world
+                    .clone()
+                    .unwrap_or_else(|| self.session.context_world_name());
                 self.route_and_print(&active, &line, screen);
                 Ok(())
             }
@@ -860,7 +1472,33 @@ impl EventHandler {
                 Ok(())
             }
             Event::Error(msg) => {
-                screen.print_error(&msg);
+                if self.session.context_world_name() == crate::session::CONSOLE
+                    && self.session.active_world_name() != crate::session::CONSOLE
+                {
+                    screen.print_error("Client error; see /console for details");
+                }
+                self.display_info(
+                    &self.session.context_world_name(),
+                    &format!("Error: {msg}"),
+                    screen,
+                );
+                Ok(())
+            }
+            Event::RetryBlocked(error) => {
+                let name = self.session.context_world_name();
+                if let Some(world) = self
+                    .session
+                    .world_manager
+                    .lock()
+                    .unwrap()
+                    .worlds
+                    .get_mut(&name)
+                {
+                    world.retry_blocked = true;
+                    world.retry_pending = false;
+                    world.retry_epoch += 1;
+                }
+                self.world_info(&name, &error, screen);
                 Ok(())
             }
             Event::WorldInfo(world, id, message) => {
@@ -870,15 +1508,36 @@ impl EventHandler {
                 Ok(())
             }
             Event::Info(msg) => {
-                screen.print_info(&msg);
+                self.display_info(&self.session.context_world_name(), &msg, screen);
                 Ok(())
             }
-            Event::ClearTags => {
-                screen.clear_tags()?;
+            Event::ClearTags | Event::AddTag(_) | Event::RemoveTag(_) => {
+                let name = self.session.context_world_name();
+                {
+                    let mut worlds = self.session.world_manager.lock().unwrap();
+                    if let Some(world) = worlds.worlds.get_mut(&name) {
+                        match &event {
+                            Event::ClearTags => world.tags.clear(),
+                            Event::AddTag(tag) => {
+                                world.tags.insert(tag.clone());
+                            }
+                            Event::RemoveTag(tag) => {
+                                world.tags.remove(tag);
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                if name == self.session.active_world_name() {
+                    match event {
+                        Event::ClearTags => screen.clear_tags()?,
+                        Event::AddTag(tag) => screen.add_tag(&tag)?,
+                        Event::RemoveTag(tag) => screen.remove_tag(&tag)?,
+                        _ => {}
+                    }
+                }
                 Ok(())
             }
-            Event::AddTag(tag) => screen.add_tag(&tag),
-            Event::RemoveTag(tag) => screen.remove_tag(&tag),
             Event::SwitchWorld(target_world_name) => {
                 self.switch_to_world(&target_world_name, screen)
             }
@@ -904,6 +1563,29 @@ impl EventHandler {
         screen: &mut Box<dyn UserInterface>,
     ) -> Result {
         let tab_set_arc = self.session.active_world_tab_set();
+        let target = self.session.context_world_name();
+        let background = target != self.session.active_world_name();
+        if background {
+            match &cmd {
+                TabCommand::Switch { name } => {
+                    tab_set_arc.lock().unwrap().switch_background(name)?;
+                    return Ok(());
+                }
+                TabCommand::OutputTo { name, line } => {
+                    tab_set_arc.lock().unwrap().output_to(name, line)?;
+                    return Ok(());
+                }
+                TabCommand::Remove { name } => {
+                    let mut tabs = tab_set_arc.lock().unwrap();
+                    if tabs.active_name() == name {
+                        tabs.switch_background(MAIN_TAB)?;
+                    }
+                    tabs.remove(name)?;
+                    return Ok(());
+                }
+                _ => {}
+            }
+        }
         match cmd {
             TabCommand::Create { name, opts } => {
                 if let Ok(mut tab_set) = tab_set_arc.lock() {
@@ -1055,6 +1737,59 @@ impl EventHandler {
         event: Event,
         screen: &mut Box<dyn UserInterface>,
     ) -> Result {
+        let name = self.session.context_world_name();
+        if name != self.session.active_world_name() {
+            let tabs = self.session.active_world_tab_set();
+            let mut tabs = tabs.lock().unwrap();
+            let mut history = tabs.take_active_history();
+            let mut scroll = history
+                .saved_scroll
+                .take()
+                .unwrap_or_else(crate::ui::scroll_data::ScrollData::new);
+            let bottom = history.len().saturating_sub(1);
+            scroll.pos = scroll.pos.min(bottom);
+            match event {
+                Event::ScrollLock(lock) => scroll.lock(lock)?,
+                Event::ScrollBottom => scroll.reset(&history)?,
+                Event::ScrollTop => {
+                    scroll.active = true;
+                    scroll.pos = 0;
+                }
+                Event::ScrollUp => {
+                    if !scroll.active {
+                        scroll.pos = bottom;
+                    }
+                    scroll.active = true;
+                    scroll.pos = scroll.pos.saturating_sub(5);
+                }
+                Event::ScrollDown => {
+                    scroll.active = true;
+                    scroll.pos = (scroll.pos + 5).min(bottom);
+                }
+                Event::FindForward(pattern) => {
+                    if let Some(pos) = history.find_forward(&pattern, scroll.pos) {
+                        scroll.active = true;
+                        scroll.pos = pos;
+                        scroll.hilite = Some(pattern);
+                    }
+                }
+                Event::FindBackward(pattern) => {
+                    if let Some(pos) = history.find_backward(&pattern, scroll.pos) {
+                        scroll.active = true;
+                        scroll.pos = pos;
+                        scroll.hilite = Some(pattern);
+                    }
+                }
+                _ => {
+                    history.saved_scroll = Some(scroll);
+                    tabs.stash_active_history(history);
+                    return Err(BadEventRoutingError.into());
+                }
+            }
+            history.saved_scroll = Some(scroll);
+            tabs.stash_active_history(history);
+            return Ok(());
+        }
         match event {
             Event::ScrollLock(enabled) => {
                 screen.scroll_lock(enabled)?;
@@ -1222,7 +1957,9 @@ mod event_test {
         let id = {
             let mut worlds = session.world_manager.lock().unwrap();
             worlds.ensure_world("a", None);
+            worlds.active_world = "a".into();
             worlds.ensure_world("b", None);
+            worlds.active_world = "a".into();
             let b = worlds.worlds.get_mut("b").unwrap();
             b.connecting = true;
             let id = b.connection.lock().unwrap().id;
@@ -1293,8 +2030,8 @@ mod event_test {
             .expect_print_output()
             .times(1)
             .withf(|line| {
-                line.line().contains("Disconnected from default")
-                    && line.world.as_deref() == Some("default")
+                line.line().contains("Disconnected from console")
+                    && line.world.as_deref() == Some(crate::session::CONSOLE)
             })
             .return_const(());
         screen
@@ -1311,7 +2048,10 @@ mod event_test {
         let mut screen: Box<dyn UserInterface> = Box::new(screen);
 
         handler
-            .handle_server_events(Event::Disconnected("default".into(), id), &mut screen)
+            .handle_server_events(
+                Event::Disconnected(crate::session::CONSOLE.into(), id),
+                &mut screen,
+            )
             .unwrap();
     }
 
@@ -1334,7 +2074,9 @@ mod event_test {
         {
             let mut worlds = session.world_manager.lock().unwrap();
             worlds.ensure_world("a", None);
+            worlds.active_world = "a".into();
             worlds.ensure_world("b", None);
+            worlds.active_world = "a".into();
             let b = worlds.worlds.get_mut("b").unwrap();
             *b.connection.lock().unwrap() = connection;
             b.connecting = true;
@@ -1363,7 +2105,9 @@ mod event_test {
         let id = {
             let mut worlds = session.world_manager.lock().unwrap();
             worlds.ensure_world("a", None);
+            worlds.active_world = "a".into();
             worlds.ensure_world("b", None);
+            worlds.active_world = "a".into();
             let b = worlds.worlds.get_mut("b").unwrap();
             b.connecting = true;
             b.tab_set
@@ -1417,18 +2161,39 @@ mod event_test {
         {
             let mut worlds = session.world_manager.lock().unwrap();
             worlds.ensure_world("a", None);
+            worlds.active_world = "a".into();
             worlds.ensure_world("b", None);
+            worlds.active_world = "a".into();
             worlds.worlds.get_mut("a").unwrap().connecting = true;
         }
         let mut handler = EventHandler::from(&session);
         let mut screen = MockUserInterface::new();
+        screen.expect_set_status_area_height().returning(|_| Ok(()));
+        screen.expect_replace_top_area().returning(|_| Ok(()));
+        screen.expect_set_show_tags().returning(|_| Ok(()));
+        screen.expect_set_tag_mask().return_const(());
+        screen.expect_set_history_capacity().return_const(());
+        screen.expect_print_prompt_input().return_const(());
         screen
             .expect_print_output()
             .times(1)
             .withf(|l| l.line().contains("Disconnected from a"))
-            .return_const(());
+            .returning({
+                let tabs = session.world_manager.lock().unwrap().worlds["a"]
+                    .tab_set
+                    .clone();
+                move |line| {
+                    tabs.lock()
+                        .unwrap()
+                        .activity
+                        .lock()
+                        .unwrap()
+                        .pending
+                        .remove(&line.id);
+                }
+            });
         screen.expect_set_host().times(2).returning(|_, _| Ok(()));
-        screen.expect_clear_tags().times(1).returning(|| Ok(()));
+        screen.expect_clear_tags().times(2).returning(|| Ok(()));
         screen.expect_print_prompt().times(2).return_const(());
         screen
             .expect_swap_history()
@@ -1457,6 +2222,7 @@ mod event_test {
         {
             let mut worlds = session.world_manager.lock().unwrap();
             worlds.ensure_world("a", None);
+            worlds.active_world = "a".into();
             let world = worlds.worlds.get_mut("a").unwrap();
             let mut tabs = world.tab_set.lock().unwrap();
             tabs.create("chat", crate::tabs::TabOpts::default())
@@ -1465,6 +2231,13 @@ mod event_test {
         }
         let mut handler = EventHandler::from(&session);
         let mut screen = MockUserInterface::new();
+        screen.expect_clear_tags().returning(|| Ok(()));
+        screen.expect_set_status_area_height().returning(|_| Ok(()));
+        screen.expect_replace_top_area().returning(|_| Ok(()));
+        screen.expect_set_show_tags().returning(|_| Ok(()));
+        screen.expect_set_tag_mask().return_const(());
+        screen.expect_set_history_capacity().return_const(());
+        screen.expect_print_prompt_input().return_const(());
         screen
             .expect_swap_history()
             .times(2)
@@ -1484,7 +2257,7 @@ mod event_test {
             .handle_server_events(Event::CloseWorld(None), &mut screen)
             .unwrap();
         let worlds = session.world_manager.lock().unwrap();
-        assert_eq!(worlds.active_world, "default");
+        assert_eq!(worlds.active_world, crate::session::CONSOLE);
         assert_eq!(worlds.worlds.len(), 1);
         assert!(!worlds.worlds.contains_key("a"));
     }
@@ -1496,6 +2269,7 @@ mod event_test {
         let old_id = {
             let mut worlds = session.world_manager.lock().unwrap();
             worlds.ensure_world("a", None);
+            worlds.active_world = "a".into();
             let world = worlds.worlds.get_mut("a").unwrap();
             let old_id = world.connection.lock().unwrap().id;
             *world.connection.lock().unwrap() = crate::net::MudConnection::new();
@@ -1515,10 +2289,19 @@ mod event_test {
         {
             let mut worlds = session.world_manager.lock().unwrap();
             worlds.ensure_world("a", None);
+            worlds.active_world = "a".into();
             worlds.ensure_world("b", None);
+            worlds.active_world = "a".into();
         }
         let handler = EventHandler::from(&session);
         let mut screen = MockUserInterface::new();
+        screen.expect_clear_tags().returning(|| Ok(()));
+        screen.expect_set_status_area_height().returning(|_| Ok(()));
+        screen.expect_replace_top_area().returning(|_| Ok(()));
+        screen.expect_set_show_tags().returning(|_| Ok(()));
+        screen.expect_set_tag_mask().return_const(());
+        screen.expect_set_history_capacity().return_const(());
+        screen.expect_print_prompt_input().return_const(());
         let mut sequence = mockall::Sequence::new();
         for (world, text) in [("a", "A>"), ("b", "B>"), ("a", "A>")] {
             screen
@@ -1564,12 +2347,21 @@ mod event_test {
         {
             let mut worlds = session.world_manager.lock().unwrap();
             worlds.ensure_world("a", None);
+            worlds.active_world = "a".into();
             worlds.ensure_world("b", None);
+            worlds.active_world = "a".into();
             worlds.worlds.get_mut("b").unwrap().status_lines = vec![Some("world b".to_string())];
         }
 
         let handler = EventHandler::from(&session);
         let mut screen = MockUserInterface::new();
+        screen.expect_clear_tags().returning(|| Ok(()));
+        screen.expect_set_status_area_height().returning(|_| Ok(()));
+        screen.expect_replace_top_area().returning(|_| Ok(()));
+        screen.expect_set_show_tags().returning(|_| Ok(()));
+        screen.expect_set_tag_mask().return_const(());
+        screen.expect_set_history_capacity().return_const(());
+        screen.expect_print_prompt_input().return_const(());
         screen
             .expect_swap_history()
             .times(2)
@@ -1616,7 +2408,7 @@ mod event_test {
 
         let mut screen = MockUserInterface::new();
         let mut expected_mud_line = Line::from("Output line");
-        expected_mud_line.world = Some("default".to_string());
+        expected_mud_line.world = Some(crate::session::CONSOLE.to_string());
         screen
             .expect_print_output()
             .with(eq(expected_mud_line))
@@ -1629,14 +2421,19 @@ mod event_test {
             .return_const(());
         screen.expect_print_prompt().times(1).return_const(());
         screen.expect_print_prompt_input().times(1).return_const(());
-        screen.expect_print_error().times(1).return_const(());
-        screen.expect_print_info().times(1).return_const(());
+        screen
+            .expect_print_output()
+            .withf(|line| {
+                line.line().contains("info message") || line.line().contains("error message")
+            })
+            .times(2)
+            .return_const(());
 
         let line = Line::from("Output line");
         let mut screen: Box<dyn UserInterface> = Box::new(screen);
         assert!(handler
             .handle_output_events(
-                Event::MudOutput("default".to_string(), line.clone()),
+                Event::MudOutput(crate::session::CONSOLE.to_string(), line.clone()),
                 &mut screen
             )
             .is_ok());
@@ -1645,7 +2442,7 @@ mod event_test {
             .is_ok());
         assert!(handler
             .handle_output_events(
-                Event::Prompt("default".to_string(), Line::from("")),
+                Event::Prompt(crate::session::CONSOLE.to_string(), Line::from("")),
                 &mut screen
             )
             .is_ok());
@@ -1688,10 +2485,13 @@ mod event_test {
         // the echo_input setting enabled.
         let mut logger = MockLogWriter::new();
         logger.expect_log_line().times(2).returning(|_, _| Ok(()));
+        logger.expect_log_str().times(2).returning(|_| Ok(()));
         session.logger = Arc::new(Mutex::new(logger));
 
-        let input_line = Line::from("Input line");
+        let mut input_line = Line::from("Input line");
+        input_line.world = Some(crate::session::CONSOLE.into());
         let mut screen = MockUserInterface::new();
+        screen.expect_print_output().times(2).return_const(());
         // We only expect print_send() to be called on the UI only **one** time,
         // when the echo_input setting is enabled.
         screen
@@ -1708,9 +2508,392 @@ mod event_test {
                 .is_ok());
         };
 
-        session.echo_input.store(true, Ordering::Relaxed);
+        session
+            .world_manager
+            .lock()
+            .unwrap()
+            .worlds
+            .get_mut(crate::session::CONSOLE)
+            .unwrap()
+            .options
+            .settings
+            .insert("echo_input".into(), true);
         send_event();
-        session.echo_input.store(false, Ordering::Relaxed);
+        session
+            .world_manager
+            .lock()
+            .unwrap()
+            .worlds
+            .get_mut(crate::session::CONSOLE)
+            .unwrap()
+            .options
+            .settings
+            .insert("echo_input".into(), false);
         send_event();
+    }
+}
+
+#[cfg(test)]
+mod multi_world_runtime_tests {
+    use super::*;
+    use crate::session::{SessionBuilder, CONSOLE};
+    use crate::ui::HeadlessScreen;
+    use std::sync::{Arc, Mutex};
+
+    fn setup() -> (
+        Session,
+        EventHandler,
+        Box<dyn UserInterface>,
+        Receiver<Event>,
+    ) {
+        let (tx, rx) = channel();
+        let (timer, _) = channel();
+        let session = SessionBuilder::new()
+            .main_writer(tx)
+            .timer_writer(timer)
+            .screen_dimensions((80, 24))
+            .build();
+        {
+            let mut worlds = session.world_manager.lock().unwrap();
+            worlds.ensure_world("a", None);
+            worlds.ensure_world("b", None);
+        }
+        rx.try_iter().for_each(drop);
+        let history = session
+            .active_world_tab_set()
+            .lock()
+            .unwrap()
+            .take_active_history();
+        let screen: Box<dyn UserInterface> = Box::new(HeadlessScreen::new(history));
+        (session.clone(), EventHandler::from(&session), screen, rx)
+    }
+
+    #[test]
+    fn new_world_completes_client_commands() {
+        let (session, handler, mut screen, _rx) = setup();
+        handler.switch_to_world("a", &mut screen).unwrap();
+        let mut draft = session.command_buffer.lock().unwrap();
+        draft.set("/listso".into());
+        draft.tab_complete();
+        assert_eq!(draft.get_buffer(), "/listsockets");
+    }
+
+    #[test]
+    fn editor_draft_cursor_and_mask_return_to_their_world() {
+        let (session, handler, mut screen, _rx) = setup();
+        handler.switch_to_world("a", &mut screen).unwrap();
+        {
+            let mut draft = session.command_buffer.lock().unwrap();
+            draft.set("alpha".into());
+            draft.set_pos(2);
+            let mut mask = crate::model::PromptMask::new();
+            mask.insert(0, "*".into());
+            draft.set_mask(mask);
+        }
+        handler.switch_to_world("b", &mut screen).unwrap();
+        assert_eq!(session.command_buffer.lock().unwrap().get_buffer(), "");
+        session.command_buffer.lock().unwrap().set("beta".into());
+        handler.switch_to_world("a", &mut screen).unwrap();
+        let draft = session.command_buffer.lock().unwrap();
+        assert_eq!(draft.get_buffer(), "alpha");
+        assert_eq!(draft.get_pos(), 2);
+        assert!(!draft.get_mask().is_empty());
+    }
+
+    #[test]
+    fn unavailable_user_send_preserves_draft_in_its_destination() {
+        let (session, mut handler, mut screen, rx) = setup();
+        handler.switch_to_world("a", &mut screen).unwrap();
+        let mut line = Line::from("north");
+        line.flags.source = Some("user".into());
+        handler
+            .handle_server_events(Event::ServerInput(Some("a".into()), line), &mut screen)
+            .unwrap();
+        assert_eq!(session.command_buffer.lock().unwrap().get_buffer(), "north");
+        assert!(!rx
+            .try_iter()
+            .any(|event| matches!(event, Event::ServerSend(_, _))));
+    }
+
+    #[test]
+    fn repeat_pending_connect_selects_without_changing_attempt() {
+        let (session, mut handler, mut screen, _rx) = setup();
+        let definition = Connection::with_name("localhost", 7777, false, false, Some("a".into()));
+        let id = {
+            let mut worlds = session.world_manager.lock().unwrap();
+            let world = worlds.worlds.get_mut("a").unwrap();
+            world.definition = Some(definition.clone());
+            world.connecting = true;
+            let id = world.connection.lock().unwrap().id;
+            id
+        };
+        handler
+            .handle_server_events(Event::Connect(definition), &mut screen)
+            .unwrap();
+        assert_eq!(session.active_world_name(), "a");
+        assert!(handler.current_connection("a", id));
+    }
+
+    #[test]
+    fn manual_disconnect_cancels_retry_and_stale_retry_cannot_reopen_buffer() {
+        let (session, mut handler, mut screen, _rx) = setup();
+        let (id, epoch) = {
+            let mut worlds = session.world_manager.lock().unwrap();
+            let world = worlds.worlds.get_mut("a").unwrap();
+            world.retry_pending = true;
+            world.options.reconnect = true;
+            (world.id, world.retry_epoch)
+        };
+        handler
+            .handle_server_events(Event::Disconnect(Some("a".into())), &mut screen)
+            .unwrap();
+        handler.retry_world("a", id, epoch, &mut screen).unwrap();
+        let worlds = session.world_manager.lock().unwrap();
+        assert!(!worlds.worlds["a"].connecting);
+        assert!(!worlds.worlds["a"].retry_pending);
+    }
+
+    #[test]
+    fn stale_network_and_script_events_are_discarded_after_replacement() {
+        let (session, _handler, _screen, _rx) = setup();
+        let (id, epoch, attempt) = {
+            let worlds = session.world_manager.lock().unwrap();
+            let world = &worlds.worlds["a"];
+            let attempt = world.connection.lock().unwrap().id;
+            (world.id, world.scope_epoch, attempt)
+        };
+        {
+            let mut worlds = session.world_manager.lock().unwrap();
+            *worlds
+                .worlds
+                .get_mut("a")
+                .unwrap()
+                .connection
+                .lock()
+                .unwrap() = crate::net::MudConnection::new();
+        }
+        for inner in [
+            Event::AddTag("STALE".into()),
+            Event::ProtoEnabled("a".into(), 201),
+            Event::MudOutput("a".into(), Line::from("stale")),
+            Event::Prompt("a".into(), Line::from("stale")),
+        ] {
+            assert!(session
+                .unwrap_event(Event::Network("a".into(), attempt, Box::new(inner)))
+                .is_none());
+        }
+        {
+            let mut worlds = session.world_manager.lock().unwrap();
+            worlds.worlds.remove("a");
+            worlds.ensure_world("a", None);
+        }
+        assert!(session
+            .unwrap_event(Event::Owned(
+                "a".into(),
+                id,
+                epoch,
+                Box::new(Event::AddTag("STALE".into()))
+            ))
+            .is_none());
+    }
+
+    #[test]
+    fn background_ui_changes_remain_with_origin_and_numeric_selector_works() {
+        let (session, handler, mut screen, _rx) = setup();
+        session.world_manager.lock().unwrap().event_world = Some("a".into());
+        handler
+            .handle_ui_event(&Event::StatusAreaHeight(2), &mut screen)
+            .unwrap();
+        handler
+            .handle_ui_event(&Event::StatusLine(0, "A".into()), &mut screen)
+            .unwrap();
+        handler
+            .handle_output_events(Event::AddTag("GMCP".into()), &mut screen)
+            .unwrap();
+        {
+            let worlds = session.world_manager.lock().unwrap();
+            assert_eq!(worlds.worlds["a"].status_lines[0].as_deref(), Some("A"));
+            assert!(worlds.worlds["a"].tags.contains("GMCP"));
+            assert!(worlds.worlds["b"].tags.is_empty());
+        }
+        let id = session.world_manager.lock().unwrap().worlds["a"].id;
+        handler
+            .switch_to_world(&id.to_string(), &mut screen)
+            .unwrap();
+        assert_eq!(session.active_world_name(), "a");
+    }
+
+    #[test]
+    fn unread_is_counted_once_across_tabs_and_acknowledged_by_page() {
+        let (session, handler, mut screen, _rx) = setup();
+        let tabs = session.world_manager.lock().unwrap().worlds["a"]
+            .tab_set
+            .clone();
+        {
+            let mut tabs = tabs.lock().unwrap();
+            tabs.create("copy", TabOpts::default()).unwrap();
+            tabs.add_filter("copy", ".*").unwrap();
+        }
+        for n in 0..20 {
+            handler
+                .handle_output_events(
+                    Event::Output({
+                        let mut line = Line::from(format!("line {n}"));
+                        line.world = Some("a".into());
+                        line
+                    }),
+                    &mut screen,
+                )
+                .unwrap();
+        }
+        let activity = tabs.lock().unwrap().activity.clone();
+        assert_eq!(activity.lock().unwrap().unread(), 20);
+        let mut history = tabs.lock().unwrap().take_active_history();
+        assert_eq!(history.first_unread(), Some(0));
+        history.mark_read(0, 5);
+        assert_eq!(activity.lock().unwrap().unread(), 15);
+        assert_eq!(history.first_unread(), Some(5));
+        history.set_capacity(10);
+        // A mirrored tab still holds the unread lines removed from main.
+        assert_eq!(activity.lock().unwrap().unread(), 15);
+        assert_eq!(activity.lock().unwrap().evicted, 0);
+        tabs.lock().unwrap().update_histories(None, Some(10));
+        assert_eq!(activity.lock().unwrap().unread(), 10);
+        assert_eq!(activity.lock().unwrap().evicted, 5);
+        history.show_eviction_notice();
+        assert!(history.get(0).line().contains("5 unread lines"));
+    }
+
+    #[test]
+    fn gagged_output_does_not_create_activity() {
+        let (session, handler, mut screen, _rx) = setup();
+        let mut line = Line::from("hidden");
+        line.flags.gag = true;
+        line.world = Some("a".into());
+        handler
+            .handle_output_events(Event::Output(line), &mut screen)
+            .unwrap();
+        assert_eq!(
+            session.world_manager.lock().unwrap().worlds["a"]
+                .tab_set
+                .lock()
+                .unwrap()
+                .activity
+                .lock()
+                .unwrap()
+                .unread(),
+            0
+        );
+    }
+
+    #[test]
+    fn activity_fallback_skips_closed_buffers() {
+        let (session, mut handler, mut screen, _rx) = setup();
+        handler.switch_to_world("a", &mut screen).unwrap();
+        handler.switch_to_world("b", &mut screen).unwrap();
+        handler.close_world("b", &mut screen).unwrap();
+        assert_eq!(session.active_world_name(), CONSOLE);
+        handler.next_activity(&mut screen).unwrap();
+        assert_eq!(session.active_world_name(), "a");
+    }
+
+    #[test]
+    fn activity_jump_is_fifo_and_falls_back_to_previous_buffer() {
+        let (session, handler, mut screen, _rx) = setup();
+        for name in ["b", "a"] {
+            let mut line = Line::from(name);
+            line.world = Some(name.into());
+            handler
+                .handle_output_events(Event::Output(line), &mut screen)
+                .unwrap();
+        }
+        handler.next_activity(&mut screen).unwrap();
+        assert_eq!(session.active_world_name(), "b");
+        handler.next_activity(&mut screen).unwrap();
+        assert_eq!(session.active_world_name(), "a");
+        handler.next_activity(&mut screen).unwrap();
+        assert_eq!(session.active_world_name(), "b");
+        handler.switch_to_world(CONSOLE, &mut screen).unwrap();
+        assert!(session
+            .world_manager
+            .lock()
+            .unwrap()
+            .worlds
+            .contains_key(CONSOLE));
+    }
+
+    #[test]
+    fn failed_associated_script_aborts_attempt_and_rolls_back_aliases() {
+        let (session, mut handler, mut screen, rx) = setup();
+        let id = session.world_manager.lock().unwrap().worlds["a"].id;
+        let path = std::env::temp_dir().join(format!("blight-failed-world-{id}.lua"));
+        std::fs::write(&path, "alias.add('^partial$', function() end); blight.output('partial output'); error('load failed')").unwrap();
+        let mut definition =
+            Connection::with_name("localhost", 7777, false, false, Some("a".into()));
+        definition.options.script = Some(path.to_string_lossy().into());
+        handler
+            .handle_server_events(Event::Connect(definition), &mut screen)
+            .unwrap();
+        std::fs::remove_file(path).unwrap();
+        let mut line = Line::from("partial");
+        line.world = Some("a".into());
+        session.lua_script.lock().unwrap().on_mud_input(&mut line);
+        assert!(!line.flags.matched);
+        assert!(!session.world_manager.lock().unwrap().worlds["a"].connecting);
+        assert!(session
+            .lua_script
+            .lock()
+            .unwrap()
+            .get_output_lines()
+            .is_empty());
+        assert!(!rx
+            .try_iter()
+            .any(|event| matches!(event, Event::Connected(_, _))));
+    }
+
+    #[test]
+    fn world_logs_are_independent() {
+        let (session, handler, mut screen, _rx) = setup();
+        for name in ["a", "b"] {
+            let mut logger = crate::io::MockLogWriter::new();
+            let expected = name.to_string();
+            logger
+                .expect_log_line()
+                .times(1)
+                .withf(move |_, line| line.line() == expected)
+                .returning(|_, _| Ok(()));
+            session
+                .world_manager
+                .lock()
+                .unwrap()
+                .worlds
+                .get_mut(name)
+                .unwrap()
+                .logger = Arc::new(Mutex::new(logger));
+        }
+        for name in ["a", "b"] {
+            handler
+                .handle_output_events(Event::MudOutput(name.into(), Line::from(name)), &mut screen)
+                .unwrap();
+        }
+    }
+
+    #[test]
+    fn shutdown_invalidates_pending_connections_and_retries_in_all_worlds() {
+        let (mut session, _handler, _screen, _rx) = setup();
+        {
+            let mut worlds = session.world_manager.lock().unwrap();
+            for world in worlds.worlds.values_mut() {
+                world.connecting = true;
+                world.retry_pending = true;
+            }
+        }
+        session.shutdown_worlds();
+        let worlds = session.world_manager.lock().unwrap();
+        assert!(worlds.shutting_down);
+        assert!(worlds
+            .worlds
+            .values()
+            .all(|w| !w.connecting && !w.retry_pending));
     }
 }

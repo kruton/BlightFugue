@@ -31,6 +31,7 @@ pub struct RouteResult {
 /// [`UserInterface`]: crate::ui::UserInterface
 /// [`UserInterface::swap_history`]: crate::ui::UserInterface::swap_history
 pub struct TabSet {
+    pub activity: std::sync::Arc<std::sync::Mutex<crate::ui::history::Activity>>,
     /// Insertion-ordered list of tabs. `tabs[0]` is always `main`.
     tabs: Vec<Tab>,
     /// Index into `tabs` for the currently-active tab. The active tab's
@@ -54,10 +55,58 @@ impl TabSet {
         // the screen, not here.
         main.history = None;
         Self {
+            activity: Default::default(),
             tabs: vec![main],
             active: 0,
             pending_dest: None,
         }
+    }
+
+    pub fn update_histories(
+        &mut self,
+        mask: Option<crate::model::TagMask>,
+        capacity: Option<usize>,
+    ) {
+        for tab in &mut self.tabs {
+            if let Some(history) = tab.history.as_mut() {
+                if let Some(mask) = &mask {
+                    history.set_tag_mask(mask.clone());
+                }
+                if let Some(capacity) = capacity {
+                    history.set_capacity(capacity);
+                }
+            }
+        }
+    }
+    pub fn switch_background(&mut self, name: &str) -> Result<(), TabError> {
+        let old = self.take_active_history();
+        if let Some(destination) = self.take_for_switch(name)? {
+            self.complete_switch(old)?;
+            self.stash_active_history(destination);
+        } else {
+            self.stash_active_history(old);
+        }
+        Ok(())
+    }
+
+    pub fn copy_configuration(&self) -> Self {
+        let mut tabs = Self::new();
+        for tab in self.tabs.iter().skip(1) {
+            let mut copy = Tab::new(
+                &tab.name,
+                crate::tabs::TabOpts {
+                    label: Some(tab.label.clone()),
+                    shortcut: tab.shortcut.clone(),
+                    gag_main: tab.gag_main,
+                    history_lines: tab.history.as_ref().map(|h| h.capacity),
+                },
+            );
+            copy.filters = tab.filters.clone();
+            copy.excludes = tab.excludes.clone();
+            tabs.tabs.push(copy);
+        }
+        tabs.stash_active_history(History::new());
+        tabs
     }
 
     fn idx_of(&self, name: &str) -> Option<usize> {
@@ -137,7 +186,11 @@ impl TabSet {
                 name: t.name.clone(),
                 label: t.label.clone(),
                 shortcut: t.shortcut.clone(),
-                unread: t.unread,
+                unread: t
+                    .history
+                    .as_ref()
+                    .map(|h| h.unread().min(u32::MAX as usize) as u32)
+                    .unwrap_or(t.unread),
                 active: i == self.active,
             })
             .collect()
@@ -147,6 +200,18 @@ impl TabSet {
     /// matching tabs' histories, and return whether the active tab also
     /// received it (i.e. the screen should render).
     pub fn route(&mut self, line: &Line) -> RouteResult {
+        if line.flags.gag {
+            return RouteResult {
+                render_to_screen: false,
+                indicator_dirty: false,
+            };
+        }
+        self.activity.lock().unwrap().pending.insert(line.id);
+        for tab in &mut self.tabs {
+            if let Some(history) = tab.history.as_mut() {
+                history.set_activity(self.activity.clone());
+            }
+        }
         let clean = line.clean_line();
 
         // First pass: figure out membership without mutating, so we can decide
@@ -215,12 +280,20 @@ impl TabSet {
     /// Returns `true` if the active tab was the target (screen needs to
     /// render this line via `print_output`), `false` otherwise.
     pub fn output_to(&mut self, name: &str, line: &Line) -> Result<bool, TabError> {
+        if line.flags.gag {
+            return Ok(false);
+        }
         let idx = self
             .idx_of(name)
             .ok_or_else(|| TabError::Missing(name.to_string()))?;
-        if idx == self.active {
-            // Caller renders via screen.print_output; we don't append here
-            // because that's the screen's job.
+        self.activity.lock().unwrap().pending.insert(line.id);
+        for tab in &mut self.tabs {
+            if let Some(history) = tab.history.as_mut() {
+                history.set_activity(self.activity.clone());
+            }
+        }
+        if idx == self.active && self.tabs[idx].history.is_none() {
+            // The displayed tab's history lives in the screen.
             return Ok(true);
         }
         if let Some(hist) = self.tabs[idx].history.as_mut() {
@@ -276,19 +349,30 @@ impl TabSet {
         Ok(())
     }
 
-    pub fn stash_active_history(&mut self, history: History) {
+    pub fn stash_active_history(&mut self, mut history: History) {
+        history.set_activity(self.activity.clone());
         self.tabs[self.active].history = Some(history);
     }
 
     pub fn take_active_history(&mut self) -> History {
         self.tabs[self.active].unread = 0;
-        self.tabs[self.active]
-            .history
-            .take()
-            .unwrap_or_else(History::new)
+        self.tabs[self.active].history.take().unwrap_or_else(|| {
+            let mut history = History::new();
+            history.set_activity(self.activity.clone());
+            history
+        })
     }
 
     pub fn route_background(&mut self, line: &Line) {
+        if line.flags.gag {
+            return;
+        }
+        self.activity.lock().unwrap().pending.insert(line.id);
+        for tab in &mut self.tabs {
+            if let Some(history) = tab.history.as_mut() {
+                history.set_activity(self.activity.clone());
+            }
+        }
         let clean = line.clean_line();
         let mut any_gag_main = false;
         let mut active_matches = false;
@@ -592,11 +676,17 @@ mod tests {
         );
         // main is active → returns true (the caller renders), no append here.
         assert!(ts.output_to(MAIN_TAB, &line("hi")).unwrap());
+        ts.stash_active_history(History::new());
+        assert!(!ts.output_to(MAIN_TAB, &line("background")).unwrap());
+        let history = ts.take_active_history();
+        assert_eq!(history.len(), 1);
         // missing tab → err.
+        let unread_before = ts.activity.lock().unwrap().pending.len();
         assert!(matches!(
             ts.output_to("nope", &line("x")),
             Err(TabError::Missing(_))
         ));
+        assert_eq!(ts.activity.lock().unwrap().pending.len(), unread_before);
     }
 
     #[test]

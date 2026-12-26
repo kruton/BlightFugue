@@ -32,7 +32,7 @@ pub struct ConnectionInfo {
     pub tls: bool,
     pub verify_cert: bool,
     pub name: Option<String>,
-    pub id: u16,
+    pub id: u64,
 }
 
 impl UserData for ConnectionInfo {
@@ -156,8 +156,13 @@ macro_rules! lua_resources {
 }
 
 fn create_default_lua_state(builder: LuaScriptBuilder, store: Option<Store>) -> Lua {
+    create_lua_state(builder, store, 1)
+}
+
+fn create_lua_state(builder: LuaScriptBuilder, store: Option<Store>, next_timer_id: u32) -> Lua {
     let state = unsafe { Lua::unsafe_new() };
-    let writer = builder.writer;
+    let mut writer: super::backend::ContextSender = builder.writer.into();
+    writer.world_manager = builder.world_manager.clone();
 
     let backend = Backend::new(writer.clone());
     let mut blight = Blight::new(writer.clone());
@@ -188,7 +193,7 @@ fn create_default_lua_state(builder: LuaScriptBuilder, store: Option<Store>) -> 
         )?;
         state.set_named_registry_value(TIMED_CALLBACK_TABLE, state.create_table()?)?;
         state.set_named_registry_value(TIMED_CALLBACK_TABLE_CORE, state.create_table()?)?;
-        state.set_named_registry_value(TIMED_NEXT_ID, 1)?;
+        state.set_named_registry_value(TIMED_NEXT_ID, next_timer_id)?;
         state.set_named_registry_value(TIMER_TICK_CALLBACK_TABLE, state.create_table()?)?;
         state.set_named_registry_value(TIMER_TICK_CALLBACK_TABLE_CORE, state.create_table()?)?;
         state.set_named_registry_value(COMMAND_BINDING_TABLE, state.create_table()?)?;
@@ -205,7 +210,6 @@ fn create_default_lua_state(builder: LuaScriptBuilder, store: Option<Store>) -> 
         state.set_named_registry_value(PROMPT_CONTENT, String::new())?;
         state.set_named_registry_value(PROMPT_CURSOR_INDEX, 0)?;
         state.set_named_registry_value(PROMPT_INPUT_LISTENER_TABLE, state.create_table()?)?;
-        state.set_named_registry_value(STATUS_AREA_HEIGHT, 1)?;
 
         globals.set("blight", blight)?;
         globals.set("core", Core::new(writer.clone()))?;
@@ -244,6 +248,7 @@ fn create_default_lua_state(builder: LuaScriptBuilder, store: Option<Store>) -> 
 
         lua_resources!(
             state,
+            "scope.lua",
             "defaults.lua",
             "functions.lua",
             "bindings.lua",
@@ -266,7 +271,7 @@ fn create_default_lua_state(builder: LuaScriptBuilder, store: Option<Store>) -> 
     })();
 
     if let Err(err) = result {
-        output_stack_trace(&writer, &err.to_string());
+        output_stack_trace(&writer.raw, &err.to_string());
     }
 
     state
@@ -312,7 +317,8 @@ impl LuaScript {
             tab_set,
             world_manager,
         };
-        self.state = create_default_lua_state(builder, store);
+        let next_id: u32 = self.state.named_registry_value(TIMED_NEXT_ID)?;
+        self.state = create_lua_state(builder, store, next_id);
         Ok(())
     }
 
@@ -330,6 +336,12 @@ impl LuaScript {
         Ok(())
     }
 
+    pub fn discard_world_output(&self, world: &str) {
+        let ud: AnyUserData = self.state.globals().get("blight").unwrap();
+        ud.borrow_mut::<Blight>()
+            .unwrap()
+            .discard_world_output(world);
+    }
     pub fn get_output_lines(&self) -> Vec<Line> {
         let blight_aud: AnyUserData = self
             .state
@@ -345,7 +357,9 @@ impl LuaScript {
     fn exec_lua<T>(&self, func: &mut dyn FnMut() -> LuaResult<T>) -> Option<T> {
         let result = func();
         if let Err(msg) = &result {
-            output_stack_trace(&self.writer, &msg.to_string());
+            let backend: Backend = self.state.named_registry_value(BACKEND).unwrap();
+            let _ = backend.writer.send(Event::Error(msg.to_string()));
+            let _ = backend.writer.send(Event::LuaError(msg.to_string()));
         }
         result.ok()
     }
@@ -382,38 +396,44 @@ impl LuaScript {
 
     pub fn on_mud_output(&self, line: &mut Line) {
         if !line.flags.bypass_script {
+            let world = line.world.clone();
             let mut lline = LuaLine::from(line.clone());
-            self.exec_lua(&mut || -> LuaResult<()> {
-                let table: mlua::Table =
-                    self.state.named_registry_value(MUD_OUTPUT_LISTENER_TABLE)?;
-                for pair in table.pairs::<mlua::Value, mlua::Function>() {
-                    let (_, cb) = pair?;
-                    lline = cb.call::<LuaLine>(lline.clone())?;
-                }
-                line.replace_with(&lline.inner);
-                if let Some(replacement) = &lline.replacement {
-                    line.set_content(replacement);
-                }
-                Ok(())
+            self.exec_lua(&mut || {
+                self.with_world(world.as_deref(), || -> LuaResult<()> {
+                    let table: mlua::Table =
+                        self.state.named_registry_value(MUD_OUTPUT_LISTENER_TABLE)?;
+                    for pair in table.pairs::<mlua::Value, mlua::Function>() {
+                        let (_, cb) = pair?;
+                        lline = cb.call::<LuaLine>(lline.clone())?;
+                    }
+                    line.replace_with(&lline.inner);
+                    if let Some(replacement) = &lline.replacement {
+                        line.set_content(replacement);
+                    }
+                    Ok(())
+                })
             });
         }
     }
 
     pub fn on_mud_input(&self, line: &mut Line) {
         if !line.flags.bypass_script {
+            let world = line.world.clone();
             let mut lline = LuaLine::from(line.clone());
-            let res = self.exec_lua(&mut || -> LuaResult<()> {
-                let table: mlua::Table =
-                    self.state.named_registry_value(MUD_INPUT_LISTENER_TABLE)?;
-                for pair in table.pairs::<mlua::Value, mlua::Function>() {
-                    let (_, cb) = pair?;
-                    lline = cb.call::<LuaLine>(lline.clone())?;
-                }
-                line.replace_with(&lline.inner);
-                if let Some(replacement) = &lline.replacement {
-                    line.set_content(replacement);
-                }
-                Ok(())
+            let res = self.exec_lua(&mut || {
+                self.with_world(world.as_deref(), || -> LuaResult<()> {
+                    let table: mlua::Table =
+                        self.state.named_registry_value(MUD_INPUT_LISTENER_TABLE)?;
+                    for pair in table.pairs::<mlua::Value, mlua::Function>() {
+                        let (_, cb) = pair?;
+                        lline = cb.call::<LuaLine>(lline.clone())?;
+                    }
+                    line.replace_with(&lline.inner);
+                    if let Some(replacement) = &lline.replacement {
+                        line.set_content(replacement);
+                    }
+                    Ok(())
+                })
             });
             if res.is_none() {
                 line.flags.matched = true;
@@ -480,6 +500,63 @@ impl LuaScript {
         });
     }
 
+    pub fn forget_world(&self, world: &str) -> Result<()> {
+        self.cleanup_world(world)?;
+        let ud: AnyUserData = self.state.globals().get(Store::LUA_GLOBAL_NAME)?;
+        let prefix = format!("world:{}:{}:", world.len(), world);
+        ud.borrow_mut::<Store>()?
+            .memory_storage
+            .retain(|key, _| !key.starts_with(&prefix));
+        self.state
+            .load("if history.clear_world then history.clear_world(...) end")
+            .call::<()>(world)?;
+        Ok(())
+    }
+
+    pub fn cleanup_world(&self, world: &str) -> Result<()> {
+        let backend: Backend = self.state.named_registry_value(BACKEND)?;
+        if let Some(wm) = backend.writer.world_manager.as_ref() {
+            if let Some(world) = wm.lock().unwrap().worlds.get_mut(world) {
+                world.scope_epoch += 1;
+            }
+        }
+        let scope: mlua::Table = self.state.globals().get("_scope")?;
+        scope.get::<mlua::Function>("cleanup")?.call::<()>(world)?;
+        // Remove invalid callbacks instead of retaining inert closures across reloads.
+        for key in [
+            MUD_INPUT_LISTENER_TABLE,
+            MUD_OUTPUT_LISTENER_TABLE,
+            ON_CONNECTION_CALLBACK_TABLE,
+            ON_DISCONNECT_CALLBACK_TABLE,
+            ON_CONNECTION_FAILED_CALLBACK_TABLE,
+            PROTO_ENABLED_LISTENERS_TABLE,
+            PROTO_DISABLED_LISTENERS_TABLE,
+            PROTO_SUBNEG_LISTENERS_TABLE,
+            FS_LISTENERS,
+            BLIGHT_ON_DIMENSIONS_CHANGE_LISTENER_TABLE,
+            COMPLETION_CALLBACK_TABLE,
+            TIMER_TICK_CALLBACK_TABLE,
+            PROMPT_INPUT_LISTENER_TABLE,
+            BLIGHT_ON_QUIT_LISTENER_TABLE,
+            SCRIPT_RESET_LISTENERS,
+        ] {
+            if let Ok(table) = self.state.named_registry_value::<mlua::Table>(key) {
+                let alive: mlua::Function = scope.get("alive")?;
+                let callbacks: Vec<mlua::Function> = table
+                    .pairs::<mlua::Value, mlua::Function>()
+                    .map(|pair| pair.map(|(_, callback)| callback))
+                    .collect::<LuaResult<_>>()?;
+                table.clear()?;
+                for callback in callbacks {
+                    if alive.call::<bool>(callback.clone())? {
+                        table.raw_push(callback)?;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub fn load_script(&mut self, path: &str) -> Result<()> {
         info!("Loading: {}", path);
         let file_path = expand_tilde(path);
@@ -487,14 +564,14 @@ impl LuaScript {
         let dir = file_path.rsplit_once('/').unwrap_or(("", "")).0;
         let mut content = String::new();
         file.read_to_string(&mut content)?;
-        self.exec_lua(&mut || -> LuaResult<()> {
+        (|| -> LuaResult<()> {
             let package: mlua::Table = self.state.globals().get("package")?;
             let ppath = package.get::<String>("path")?;
             package.set("path", format!("{dir}/?.lua;{ppath}"))?;
             let result = self.state.load(&content).set_name(path).exec();
             package.set("path", ppath)?;
             result
-        });
+        })()?;
         Ok(())
     }
 
@@ -591,6 +668,49 @@ impl LuaScript {
         }
     }
 
+    pub fn with_world<T>(
+        &self,
+        world: Option<&str>,
+        callback: impl FnOnce() -> LuaResult<T>,
+    ) -> LuaResult<T> {
+        let backend: Backend = self.state.named_registry_value(BACKEND)?;
+        backend.writer.with_context(world.map(str::to_string), || {
+            let result = callback();
+            if let Err(error) = &result {
+                backend.writer.send(Event::Error(error.to_string())).ok();
+            }
+            result
+        })
+    }
+
+    pub fn capture_display_event(&self, event: Event) -> Event {
+        let backend: Backend = self.state.named_registry_value(BACKEND).unwrap();
+        if let Some(wm) = &backend.writer.world_manager {
+            let worlds = wm.lock().unwrap();
+            let world = worlds.get_active_world();
+            Event::Owned(
+                worlds.active_world.clone(),
+                world.id,
+                world.scope_epoch,
+                Box::new(event),
+            )
+        } else {
+            event
+        }
+    }
+
+    pub fn displayed_world(&self) -> Option<String> {
+        let blight: AnyUserData = self.state.globals().get("blight").ok()?;
+        let wm = blight.borrow::<Blight>().ok()?.world_manager_ref()?;
+        let name = wm.lock().unwrap().active_world.clone();
+        Some(name)
+    }
+
+    pub fn set_event_world(&self, world: Option<&str>) {
+        let backend: Backend = self.state.named_registry_value(BACKEND).unwrap();
+        *backend.writer.context.lock().unwrap() = world.map(str::to_string);
+    }
+
     // Restore callback context even when Lua raises an error, so later sends
     // outside a callback continue to target the active world.
     fn with_protocol_world(
@@ -598,13 +718,7 @@ impl LuaScript {
         world: &str,
         callback: impl FnOnce() -> LuaResult<()>,
     ) -> LuaResult<()> {
-        let previous: Option<String> = self.state.named_registry_value(PROTO_CALLBACK_WORLD)?;
-        self.state
-            .set_named_registry_value(PROTO_CALLBACK_WORLD, world)?;
-        let result = callback();
-        self.state
-            .set_named_registry_value(PROTO_CALLBACK_WORLD, previous)?;
-        result
+        self.with_world(Some(world), callback)
     }
 
     pub fn proto_disabled(&mut self, world: &str, proto: u8) {
@@ -653,29 +767,35 @@ impl LuaScript {
     }
 
     pub fn tab_complete(&mut self, input: &str) -> Completions {
-        self.exec_lua(&mut || -> LuaResult<Completions> {
-            let mut completions = Completions::default();
-            let cb_table: mlua::Table =
-                self.state.named_registry_value(COMPLETION_CALLBACK_TABLE)?;
-            for cb in cb_table.sequence_values::<mlua::Function>() {
-                let cb = cb?;
-                let result = cb.call::<mlua::MultiValue>(input.to_string())?;
-                if !result.is_empty() {
-                    let mut it = result.into_iter();
-                    if let Some(Value::Table(table)) = it.next() {
-                        if let Ok(mut comps) =
-                            Vec::<String>::from_lua(Value::Table(table), &self.state)
-                        {
-                            comps.sort();
-                            completions.add_all(&mut comps);
+        self.tab_complete_in(input, self.displayed_world().as_deref())
+    }
+
+    pub(crate) fn tab_complete_in(&self, input: &str, world: Option<&str>) -> Completions {
+        self.exec_lua(&mut || {
+            self.with_world(world, || -> LuaResult<Completions> {
+                let mut completions = Completions::default();
+                let cb_table: mlua::Table =
+                    self.state.named_registry_value(COMPLETION_CALLBACK_TABLE)?;
+                for cb in cb_table.sequence_values::<mlua::Function>() {
+                    let cb = cb?;
+                    let result = cb.call::<mlua::MultiValue>(input.to_string())?;
+                    if !result.is_empty() {
+                        let mut it = result.into_iter();
+                        if let Some(Value::Table(table)) = it.next() {
+                            if let Ok(mut comps) =
+                                Vec::<String>::from_lua(Value::Table(table), &self.state)
+                            {
+                                comps.sort();
+                                completions.add_all(&mut comps);
+                            }
+                        }
+                        if let Some(Value::Boolean(lock)) = it.next() {
+                            completions.lock(lock);
                         }
                     }
-                    if let Some(Value::Boolean(lock)) = it.next() {
-                        completions.lock(lock);
-                    }
                 }
-            }
-            Ok(completions)
+                Ok(completions)
+            })
         })
         .unwrap_or_default()
     }
@@ -683,6 +803,8 @@ impl LuaScript {
     pub fn check_bindings(&mut self, cmd: &str) -> bool {
         let mut response = false;
         debug!("Checking binding: {cmd}");
+        let blight: AnyUserData = self.state.globals().get("blight").unwrap();
+        blight.borrow_mut::<Blight>().unwrap().in_key_binding = true;
         self.exec_lua(&mut || -> LuaResult<()> {
             let bind_table: mlua::Table = self.state.named_registry_value(COMMAND_BINDING_TABLE)?;
             if let Ok(callback) = bind_table.get::<mlua::Function>(cmd) {
@@ -692,6 +814,7 @@ impl LuaScript {
                 Ok(())
             }
         });
+        blight.borrow_mut::<Blight>().unwrap().in_key_binding = false;
         response
     }
 
@@ -704,7 +827,9 @@ impl LuaScript {
         })() {
             Ok(data) => data,
             Err(msg) => {
-                output_stack_trace(&self.writer, &msg.to_string());
+                let backend: Backend = self.state.named_registry_value(BACKEND).unwrap();
+                let _ = backend.writer.send(Event::Error(msg.to_string()));
+                let _ = backend.writer.send(Event::LuaError(msg.to_string()));
                 vec![]
             }
         }
@@ -1482,6 +1607,42 @@ mod lua_script_tests {
     }
 
     #[test]
+    fn world_navigation_commands_and_activity_binding() {
+        let (mut lua, reader) = get_lua();
+        for (command, expected) in [
+            (
+                "/connect -f example.com 4000",
+                Event::Connect(Connection::new("example.com", 4000, false, false)),
+            ),
+            (
+                "/world -b example.com 4000 tls",
+                Event::ConnectBackground(Connection::new("example.com", 4000, true, true)),
+            ),
+            (
+                "/world example.com 4000",
+                Event::Connect(Connection::new("example.com", 4000, false, false)),
+            ),
+            ("/fg a", Event::SwitchWorld("a".into())),
+            ("/fg -<", Event::CycleWorld(false)),
+            ("/fg ->", Event::CycleWorld(true)),
+            ("/fg -n", Event::SwitchWorld(crate::session::CONSOLE.into())),
+            ("/bg", Event::SwitchWorld(crate::session::CONSOLE.into())),
+        ] {
+            let mut line = Line::from(command);
+            lua.on_mud_input(&mut line);
+            assert!(line.flags.matched, "{command}");
+            assert_eq!(reader.try_recv().unwrap(), expected, "{command}");
+        }
+        assert!(lua.check_bindings("alt-w"));
+        assert_eq!(reader.try_recv().unwrap(), Event::NextActivity);
+        for command in ["/worldwide", "/fgfoo", "/connectivity", "/switcheroo"] {
+            let mut line = Line::from(command);
+            lua.on_mud_input(&mut line);
+            assert!(!line.flags.matched, "{command}");
+        }
+    }
+
+    #[test]
     fn confirm_connection_macros() {
         let (lua, reader) = get_lua();
         lua.on_mud_input(&mut Line::from("/connect example.com 4000"));
@@ -1681,6 +1842,10 @@ mod lua_script_tests {
             .unwrap();
         let replies: Vec<_> = reader
             .try_iter()
+            .map(|event| match event {
+                Event::Scoped(_, inner) | Event::Owned(_, _, _, inner) => *inner,
+                event => event,
+            })
             .filter(|event| matches!(event, Event::ProtoSubnegSend(..)))
             .collect();
         assert_eq!(
@@ -1863,5 +2028,481 @@ mod lua_script_tests {
         // handler (after trimming leading whitespace from splitting off the GMCP package).
         let recv_data: String = lua.state.globals().get("recv_data").unwrap();
         assert_eq!(recv_data.trim_start(), gmcp_payload);
+    }
+}
+
+#[cfg(test)]
+mod multi_world_tests {
+    use super::*;
+    use crate::session::{Session, SessionBuilder, CONSOLE};
+    use std::sync::mpsc::{channel, Receiver};
+
+    fn session() -> (Session, Receiver<Event>) {
+        let (writer, reader) = channel();
+        let (timer, _) = channel();
+        let session = SessionBuilder::new()
+            .main_writer(writer)
+            .timer_writer(timer)
+            .screen_dimensions((80, 24))
+            .build();
+        {
+            let mut worlds = session.world_manager.lock().unwrap();
+            worlds.ensure_world("a", None);
+            worlds.ensure_world("b", None);
+        }
+        reader.try_iter().for_each(drop);
+        (session, reader)
+    }
+    fn eval(script: &LuaScript, world: Option<&str>, code: &str) {
+        script
+            .with_world(world, || script.state.load(code).exec())
+            .unwrap();
+    }
+
+    #[test]
+    fn nested_foreground_commands_capture_their_destination_and_restore_the_caller() {
+        let (session, reader) = session();
+        let script = session.lua_script.lock().unwrap();
+        session.world_manager.lock().unwrap().active_world = "b".into();
+        eval(
+            &script,
+            Some("a"),
+            r#"
+            mud.output("local")
+            mud.connect("localhost", 4001)
+            local ok, err = pcall(blight.with_foreground, function()
+                assert(blight.current_world() == 'b')
+                mud.send("visible")
+                mud.output("visible")
+                error("nested failure")
+            end)
+            assert(not ok and tostring(err):find("nested failure"), tostring(err))
+            assert(blight.current_world() == "a")
+            mud.send("local")
+            mud.input("/connect -f localhost 4002")
+        "#,
+        );
+        session.world_manager.lock().unwrap().active_world = CONSOLE.into();
+        let events: Vec<_> = reader
+            .try_iter()
+            .filter_map(|e| session.unwrap_event(e))
+            .collect();
+        assert!(matches!(&events[0].0, Event::MudOutput(w, _) if w == "a"));
+        assert!(matches!(events[1].0, Event::ConnectBackground(_)));
+        assert_eq!(events[2].1.as_deref(), Some("b"));
+        assert!(matches!(&events[3].0, Event::MudOutput(w, _) if w == "b"));
+        assert_eq!(events[4].1.as_deref(), Some("a"));
+        assert_eq!(events[5].1.as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn keyboard_completion_uses_display_even_during_a_background_event() {
+        let (session, _reader) = session();
+        let mut script = session.lua_script.lock().unwrap();
+        session.world_manager.lock().unwrap().active_world = "b".into();
+        eval(
+            &script,
+            None,
+            "blight.on_complete(function() seen=blight.current_world() end)",
+        );
+        script.set_event_world(Some("a"));
+        script.tab_complete("test");
+        assert_eq!(script.state.globals().get::<String>("seen").unwrap(), "b");
+        script
+            .state
+            .load("assert(blight.current_world() == 'a')")
+            .exec()
+            .unwrap();
+    }
+
+    #[test]
+    fn untouched_background_editor_cannot_read_or_overwrite_displayed_input() {
+        let (session, _reader) = session();
+        let mut script = session.lua_script.lock().unwrap();
+        session.world_manager.lock().unwrap().active_world = "b".into();
+        script.set_prompt_content("visible".into(), 4);
+        eval(
+            &script,
+            Some("a"),
+            "assert(prompt.get() == ''); prompt.set('local'); assert(prompt.get() == 'local')",
+        );
+        eval(
+            &script,
+            Some("b"),
+            "assert(prompt.get() == 'visible'); assert(prompt.get_cursor_pos() == 5)",
+        );
+    }
+
+    #[test]
+    fn global_commands_capture_foreground_and_world_display_settings_are_independent() {
+        let (session, reader) = session();
+        let script = session.lua_script.lock().unwrap();
+        session.world_manager.lock().unwrap().active_world = "b".into();
+        eval(
+            &script,
+            None,
+            r#"
+            blight.status_height(3)
+            blight.show_tags(true)
+            blight.filter_tag_reverse(true)
+            blight.history_capacity(5000)
+            blight.output("visible")
+        "#,
+        );
+        eval(
+            &script,
+            Some("a"),
+            r#"
+            assert(not blight.show_tags())
+            assert(not blight.filter_tag_reverse())
+            assert(blight.history_capacity() == 32768)
+            blight.with_foreground(function()
+                assert(blight.show_tags() and blight.filter_tag_reverse())
+                assert(blight.history_capacity() == 5000 and blight.status_height() == 3)
+            end)
+        "#,
+        );
+        session.world_manager.lock().unwrap().active_world = "a".into();
+        assert_eq!(script.get_output_lines()[0].world.as_deref(), Some("b"));
+        let events: Vec<_> = reader
+            .try_iter()
+            .filter_map(|e| session.unwrap_event(e))
+            .collect();
+        assert_eq!(events.len(), 4);
+        assert!(events
+            .iter()
+            .all(|(_, origin)| origin.as_deref() == Some("b")));
+    }
+
+    #[test]
+    fn explicit_commands_cannot_reach_a_replacement_with_the_same_name() {
+        let (session, reader) = session();
+        let script = session.lua_script.lock().unwrap();
+        eval(
+            &script,
+            Some("a"),
+            "mud.send_to('b', 'old'); mud.input('old', 'b'); mud.disconnect('b')",
+        );
+        let queued: Vec<_> = reader.try_iter().collect();
+        assert_eq!(queued.len(), 3);
+        {
+            let mut worlds = session.world_manager.lock().unwrap();
+            worlds.worlds.remove("b");
+            worlds.order.retain(|name| name != "b");
+            worlds.ensure_world("b", None);
+        }
+        assert!(queued
+            .into_iter()
+            .all(|event| session.unwrap_event(event).is_none()));
+    }
+
+    #[test]
+    fn global_timer_uses_foreground_at_execution_while_owned_timer_stays_local() {
+        let (session, reader) = session();
+        let mut script = session.lua_script.lock().unwrap();
+        eval(
+            &script,
+            Some("a"),
+            r#"
+            local function run() mud.send(blight.current_world()) end
+            local_id = timer.add(1, 1, run)
+            global_id = timer.add(1, 1, run, {scope = "global"})
+        "#,
+        );
+        session.world_manager.lock().unwrap().active_world = "b".into();
+        for key in ["local_id", "global_id"] {
+            let id = script.state.globals().get(key).unwrap();
+            script.run_timed_function(id);
+        }
+        let sends: Vec<_> = reader
+            .try_iter()
+            .filter_map(|e| session.unwrap_event(e))
+            .filter_map(|(e, name)| match e {
+                Event::ServerInput(_, line) => Some((name.unwrap(), line.line().to_owned())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(sends, [("a".into(), "a".into()), ("b".into(), "b".into())]);
+    }
+
+    #[test]
+    fn key_binding_can_edit_a_background_world_without_editing_the_display() {
+        let (session, reader) = session();
+        let mut script = session.lua_script.lock().unwrap();
+        session.world_manager.lock().unwrap().active_world = "b".into();
+        eval(
+            &script,
+            None,
+            r#"
+            blight.bind("f12", function()
+                blight.with_world("a", function() blight.ui("delete_from_start") end)
+            end)
+        "#,
+        );
+        assert!(script.check_bindings("f12"));
+        assert!(script.get_ui_events().is_empty());
+        let (event, target) = session.unwrap_event(reader.try_recv().unwrap()).unwrap();
+        assert_eq!(target.as_deref(), Some("a"));
+        assert_eq!(event, Event::UiCommand(UiEvent::DeleteFromStart));
+    }
+
+    #[test]
+    fn aliases_and_triggers_run_in_the_originating_world() {
+        let (session, _reader) = session();
+        let script = session.lua_script.lock().unwrap();
+        eval(&script, None, "hits={}; alias.add('^go$', function() hits[#hits+1]='global' end); trigger.add('^hello$', {}, function() hits[#hits+1]='global-trigger' end)");
+        eval(&script, Some("a"), "alias.add('^go$', function() hits[#hits+1]=blight.current_world() end); trigger.add('^hello$', {}, function() hits[#hits+1]='a-trigger' end)");
+        for world in ["a", "b"] {
+            let mut input = Line::from("go");
+            input.world = Some(world.into());
+            script.on_mud_input(&mut input);
+            assert!(input.flags.matched);
+            let mut output = Line::from("hello");
+            output.world = Some(world.into());
+            script.on_mud_output(&mut output);
+        }
+        let hits: Vec<String> = script.state.globals().get("hits").unwrap();
+        assert_eq!(hits.iter().filter(|hit| *hit == "a").count(), 1);
+        assert_eq!(hits.iter().filter(|hit| *hit == "global").count(), 1);
+        assert_eq!(
+            hits.iter().filter(|hit| *hit == "global-trigger").count(),
+            2
+        );
+        assert_eq!(hits.iter().filter(|hit| *hit == "a-trigger").count(), 1);
+    }
+
+    #[test]
+    fn timers_and_yielding_tasks_keep_their_world() {
+        let (session, reader) = session();
+        let mut script = session.lua_script.lock().unwrap();
+        eval(&script, Some("a"), "tid=timer.add(1, 1, function() mud.send('timer') end); task=tasks.spawn(function() mud.send('first'); tasks.yield(); mud.send('second') end)");
+        session.world_manager.lock().unwrap().active_world = "b".into();
+        let timer: u32 = script.state.globals().get("tid").unwrap();
+        script.run_timed_function(timer);
+        for _ in 0..3 {
+            script.tick(100);
+        }
+        let sends: Vec<_> = reader
+            .try_iter()
+            .filter_map(|event| session.unwrap_event(event))
+            .filter_map(|(event, origin)| match event {
+                Event::ServerInput(_, line) => Some((origin, line.line().to_string())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(sends.len(), 3);
+        assert!(sends
+            .iter()
+            .all(|(origin, _)| origin.as_deref() == Some("a")));
+        script
+            .state
+            .load("assert(blight.callback_world() == nil)")
+            .exec()
+            .unwrap();
+    }
+
+    #[test]
+    fn reload_removes_only_owned_registrations_and_rejects_old_queued_actions() {
+        let (session, reader) = session();
+        let script = session.lua_script.lock().unwrap();
+        for world in ["a", "b"] {
+            eval(&script, Some(world), "alias.add('^owned$', function() mud.send('owned') end); timer.add(1, 0, function() end); blight.bind('f12', function() end); mud.send('queued')");
+        }
+        let queued: Vec<_> = reader.try_iter().collect();
+        script.cleanup_world("a").unwrap();
+        let accepted: Vec<_> = queued
+            .into_iter()
+            .filter_map(|event| session.unwrap_event(event))
+            .collect();
+        assert!(!accepted
+            .iter()
+            .any(|(_, origin)| origin.as_deref() == Some("a")));
+        assert!(accepted
+            .iter()
+            .any(|(_, origin)| origin.as_deref() == Some("b")));
+        for (world, expected) in [("a", false), ("b", true)] {
+            let mut line = Line::from("owned");
+            line.world = Some(world.into());
+            script.on_mud_input(&mut line);
+            assert_eq!(line.flags.matched, expected);
+        }
+        eval(&script, Some("a"), "alias.add('^owned$', function() end)");
+        let mut line = Line::from("owned");
+        line.world = Some("a".into());
+        script.on_mud_input(&mut line);
+        assert!(line.flags.matched);
+    }
+
+    #[test]
+    fn world_store_isolated_and_shared_store_remains_shared_across_reset() {
+        let (session, _reader) = session();
+        let mut script = session.lua_script.lock().unwrap();
+        eval(
+            &script,
+            Some("a"),
+            "store.world_write('key', 'a'); store.session_write('shared', 'yes')",
+        );
+        eval(&script, Some("b"), "assert(store.world_read('key') == nil); assert(store.session_read('shared') == 'yes'); store.world_write('key', 'b')");
+        script.reset((80, 24)).unwrap();
+        eval(
+            &script,
+            Some("a"),
+            "assert(store.world_read('key') == 'a'); assert(store.session_read('shared') == 'yes')",
+        );
+        script.forget_world("a").unwrap();
+        eval(&script, Some("a"), "assert(store.world_read('key') == nil)");
+        eval(&script, Some("b"), "assert(store.world_read('key') == 'b')");
+    }
+
+    #[test]
+    fn gmcp_msdp_mssp_and_ttype_state_isolated() {
+        let (session, _reader) = session();
+        let mut script = session.lua_script.lock().unwrap();
+        eval(
+            &script,
+            Some("a"),
+            "seen=0; gmcp.receive('Test', function(data) seen=json.decode(data).value end)",
+        );
+        script.proto_subneg("b", 201, br#"Test {"value":2}"#);
+        assert_eq!(script.state.globals().get::<i32>("seen").unwrap(), 0);
+        script.proto_subneg("a", 201, br#"Test {"value":1}"#);
+        assert_eq!(script.state.globals().get::<i32>("seen").unwrap(), 1);
+        script.proto_subneg("a", 69, &[1, b'H', b'P', 2, b'1', b'0']);
+        eval(&script, Some("a"), "assert(msdp.get('HP') == '10')");
+        eval(&script, Some("b"), "assert(msdp.get('HP') == nil)");
+        script.proto_subneg("a", 70, &[1, b'N', b'A', b'M', b'E', 2, b'A']);
+        eval(&script, Some("a"), "assert(mssp.get().NAME ~= nil)");
+        eval(&script, Some("b"), "assert(mssp.get().NAME == nil)");
+    }
+
+    #[test]
+    fn scoped_keys_override_globals_and_restore_on_cleanup() {
+        let (session, _reader) = session();
+        let mut script = session.lua_script.lock().unwrap();
+        eval(
+            &script,
+            None,
+            "hit=''; blight.bind('f12', function() hit='global' end)",
+        );
+        eval(
+            &script,
+            Some("a"),
+            "blight.bind('f12', function() hit=blight.current_world() end)",
+        );
+        for (world, expected) in [("a", "a"), ("b", "global")] {
+            session.world_manager.lock().unwrap().active_world = world.into();
+            assert!(script.check_bindings("f12"));
+            assert_eq!(
+                script.state.globals().get::<String>("hit").unwrap(),
+                expected
+            );
+        }
+        script.cleanup_world("a").unwrap();
+        session.world_manager.lock().unwrap().active_world = "a".into();
+        script.check_bindings("f12");
+        assert_eq!(
+            script.state.globals().get::<String>("hit").unwrap(),
+            "global"
+        );
+    }
+
+    #[test]
+    fn completion_callbacks_do_not_leak_between_worlds() {
+        let (session, _reader) = session();
+        let mut script = session.lua_script.lock().unwrap();
+        eval(
+            &script,
+            Some("a"),
+            "blight.on_complete(function() return {'only-a'}, true end)",
+        );
+        session.world_manager.lock().unwrap().active_world = "b".into();
+        let result = script.tab_complete("on");
+        assert!(!format!("{:?}", result).contains("only-a"));
+    }
+
+    #[test]
+    fn scoped_line_listeners_pass_through_other_worlds() {
+        let (session, reader) = session();
+        let script = session.lua_script.lock().unwrap();
+        eval(&script, Some("a"), "hits=0; mud.add_input_listener(function(line) hits=hits+1; return line end); mud.add_output_listener(function(line) hits=hits+1; return line end)");
+        for world in ["b", "a"] {
+            let mut line = Line::from("test");
+            line.world = Some(world.into());
+            script.on_mud_input(&mut line);
+            let mut line = Line::from("test");
+            line.world = Some(world.into());
+            script.on_mud_output(&mut line);
+        }
+        assert_eq!(script.state.globals().get::<i32>("hits").unwrap(), 2);
+        assert!(!reader
+            .try_iter()
+            .filter_map(|e| session.unwrap_event(e))
+            .any(|(e, _)| matches!(e, Event::LuaError(_))));
+    }
+
+    #[test]
+    fn resize_updates_naws_for_every_negotiated_world() {
+        let (session, reader) = session();
+        let mut script = session.lua_script.lock().unwrap();
+        eval(&script, Some("a"), "blight.status_height(2)");
+        script.proto_enabled("a", 31);
+        script.proto_enabled("b", 31);
+        reader.try_iter().for_each(drop);
+        script.set_dimensions((120, 44));
+        let packets: Vec<_> = reader
+            .try_iter()
+            .filter_map(|e| session.unwrap_event(e))
+            .filter_map(|(e, origin)| match e {
+                Event::ProtoSubnegSend(_, 31, data) => Some((origin.unwrap(), data.to_vec())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(packets.len(), 2);
+        assert!(packets.contains(&("a".into(), vec![0, 120, 0, 40])));
+        assert!(packets.contains(&("b".into(), vec![0, 120, 0, 41])));
+    }
+
+    #[test]
+    fn reset_does_not_reuse_timer_ids() {
+        let (session, _reader) = session();
+        let mut script = session.lua_script.lock().unwrap();
+        eval(&script, None, "before=timer.add(1,0,function() end)");
+        let before: u32 = script.state.globals().get("before").unwrap();
+        script.reset((80, 24)).unwrap();
+        eval(&script, None, "after=timer.add(1,0,function() end)");
+        let after: u32 = script.state.globals().get("after").unwrap();
+        assert!(after > before);
+    }
+
+    #[test]
+    fn queued_global_ui_commands_keep_the_displayed_destination() {
+        let (session, reader) = session();
+        session.world_manager.lock().unwrap().active_world = "a".into();
+        {
+            let script = session.lua_script.lock().unwrap();
+            eval(&script, None, "blight.ui('step_left')");
+        }
+        session.world_manager.lock().unwrap().active_world = "b".into();
+        let commands: Vec<_> = reader
+            .try_iter()
+            .filter_map(|event| session.unwrap_event(event))
+            .filter_map(|(event, world)| matches!(event, Event::UiCommand(_)).then_some(world))
+            .collect();
+        assert_eq!(commands, vec![Some("a".into())]);
+    }
+
+    #[test]
+    fn active_and_current_world_and_console_are_distinct() {
+        let (session, _reader) = session();
+        let script = session.lua_script.lock().unwrap();
+        session.world_manager.lock().unwrap().active_world = "b".into();
+        eval(
+            &script,
+            Some("a"),
+            "assert(blight.active_world() == 'b'); assert(blight.current_world() == 'a')",
+        );
+        eval(&script, Some(CONSOLE), "assert(blight.active_world() == 'b'); assert(blight.current_world() == nil); assert(blight.callback_world() == nil)");
+        session.world_manager.lock().unwrap().active_world = CONSOLE.into();
+        eval(&script, None, "assert(blight.active_world() == nil); assert(blight.current_world() == nil); assert(#blight.worlds() == 2)");
     }
 }

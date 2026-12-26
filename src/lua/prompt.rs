@@ -10,6 +10,38 @@ use super::{
 #[derive(Debug, Clone)]
 pub struct Prompt {}
 
+pub(super) fn background_draft<T>(
+    ctx: &mlua::Lua,
+    callback: impl FnOnce(&mut crate::ui::CommandBuffer) -> T,
+) -> mlua::Result<Option<T>> {
+    let Ok(backend) = ctx.named_registry_value::<Backend>(BACKEND) else {
+        return Ok(None);
+    };
+    let Some(wm) = &backend.writer.world_manager else {
+        return Ok(None);
+    };
+    let world = backend.writer.origin();
+    let Some(world) = world else {
+        return Ok(None);
+    };
+    let mut worlds = wm.lock().unwrap();
+    if worlds.active_world == world {
+        return Ok(None);
+    }
+    Ok(worlds
+        .worlds
+        .get_mut(&world)
+        .and_then(|w| w.draft.as_mut())
+        .map(callback))
+}
+
+pub(super) fn prompt_content(ctx: &mlua::Lua) -> mlua::Result<String> {
+    if let Some(content) = background_draft(ctx, |draft| draft.get_buffer())? {
+        return Ok(content);
+    }
+    ctx.named_registry_value(PROMPT_CONTENT)
+}
+
 impl UserData for Prompt {
     fn add_methods<M: mlua::UserDataMethods<Self>>(methods: &mut M) {
         methods.add_function("set", |ctx, line: String| {
@@ -18,13 +50,18 @@ impl UserData for Prompt {
                 .writer
                 .send(Event::SetPromptInput(line.clone()))
                 .unwrap();
-            ctx.set_named_registry_value(PROMPT_CONTENT, line)?;
+            if background_draft(ctx, |draft| draft.set(line.clone()))?.is_none() {
+                ctx.set_named_registry_value(PROMPT_CONTENT, line)?;
+            }
             Ok(())
         });
         methods.add_function("get", |ctx, ()| -> mlua::Result<String> {
-            ctx.named_registry_value(PROMPT_CONTENT)
+            prompt_content(ctx)
         });
         methods.add_function("get_cursor_pos", |ctx, ()| -> mlua::Result<usize> {
+            if let Some(pos) = background_draft(ctx, |draft| draft.get_pos())? {
+                return Ok(pos + 1);
+            }
             let result = ctx.named_registry_value(PROMPT_CURSOR_INDEX);
             if let Ok(pos) = result {
                 Ok(pos + 1)
@@ -35,6 +72,7 @@ impl UserData for Prompt {
         methods.add_function("set_cursor_pos", |ctx, pos: usize| {
             let pos = if pos > 0 { pos - 1 } else { pos };
             let backend: Backend = ctx.named_registry_value(BACKEND)?;
+            background_draft(ctx, |draft| draft.set_pos(pos))?;
             backend.writer.send(Event::SetPromptCursorPos(pos)).unwrap();
             Ok(())
         });

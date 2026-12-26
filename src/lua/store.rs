@@ -26,6 +26,50 @@ impl Store {
 
 impl UserData for Store {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        for (name, disk, write) in [
+            ("world_read", false, false),
+            ("world_write", false, true),
+            ("world_disk_read", true, false),
+            ("world_disk_write", true, true),
+        ] {
+            methods.add_function(
+                name,
+                move |ctx, (key, value): (String, Option<String>)| -> Result<Option<String>> {
+                    let backend: super::backend::Backend =
+                        ctx.named_registry_value(super::constants::BACKEND)?;
+                    let world = backend
+                        .writer
+                        .current()
+                        .unwrap_or_else(|| crate::session::CONSOLE.into());
+                    let key = format!("world:{}:{}:{}", world.len(), world, key);
+                    if disk {
+                        let mut data: HashMap<String, String> = HashMap::load();
+                        if write {
+                            data.insert(
+                                key,
+                                value.ok_or_else(|| mlua::Error::external("Missing value"))?,
+                            );
+                            data.save();
+                            Ok(None)
+                        } else {
+                            Ok(data.get(&key).cloned())
+                        }
+                    } else {
+                        let ud: AnyUserData = ctx.globals().get(Store::LUA_GLOBAL_NAME)?;
+                        let mut store = ud.borrow_mut::<Store>()?;
+                        if write {
+                            store.memory_storage.insert(
+                                key,
+                                value.ok_or_else(|| mlua::Error::external("Missing value"))?,
+                            );
+                            Ok(None)
+                        } else {
+                            Ok(store.memory_storage.get(&key).cloned())
+                        }
+                    }
+                },
+            );
+        }
         methods.add_function("session_write", |ctx, (key, val): (String, String)| {
             let store_aud: AnyUserData = ctx.globals().get(Store::LUA_GLOBAL_NAME)?;
             let mut store = store_aud.borrow_mut::<Store>()?;

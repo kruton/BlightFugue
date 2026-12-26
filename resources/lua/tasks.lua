@@ -15,6 +15,7 @@ function Task.new(callable, ...)
 
     local args = { ... }
 
+    ret.world = blight.callback_world()
     ret.callable = callable
     ret.args = { ... }
     ret.coro = coroutine.create(function()
@@ -149,6 +150,7 @@ local function run_task(task)
         end
     end, "", 500)
     local ret
+    blight.with_world(task.world, function()
     if task.started then
         ret = { coroutine.resume(task.coro, task.sentData) }
         task.sentData = {}
@@ -156,6 +158,7 @@ local function run_task(task)
         ret = { coroutine.resume(task.coro) }
         task.started = true
     end
+    end)
     debug.sethook()
     currentTask = nil
 
@@ -198,4 +201,12 @@ timer.on_tick(function(millis)
     end
 end)
 
+function mod.clear_world(world)
+    for task in pairs(tasks) do if task.world == world then task:kill() end end
+    for task in pairs(pendingTasks) do if task.world == world then task:kill() end end
+end
+function mod.spawn_global(callable, ...)
+    local args = table.pack(...)
+    return blight.with_world(nil, function() return mod.spawn(callable, table.unpack(args, 1, args.n)) end)
+end
 return mod

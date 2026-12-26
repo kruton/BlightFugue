@@ -43,7 +43,22 @@ impl Logger {
 }
 
 fn get_and_ensure_log_dir(host: &str) -> std::path::PathBuf {
-    let path = crate::DATA_DIR.clone().join("logs").join(host);
+    let safe_name: String = host
+        .bytes()
+        .map(|byte| {
+            if byte.is_ascii_alphanumeric() || b"-_.".contains(&byte) {
+                (byte as char).to_string()
+            } else {
+                format!("%{byte:02X}")
+            }
+        })
+        .collect();
+    let safe_name = if safe_name == "." || safe_name == ".." {
+        format!("%{}", safe_name)
+    } else {
+        safe_name
+    };
+    let path = crate::DATA_DIR.clone().join("logs").join(safe_name);
     std::fs::create_dir_all(&path).ok();
     path
 }
@@ -53,7 +68,10 @@ impl LogWriter for Logger {
         if self.file.is_none() {
             let path = get_and_ensure_log_dir(host);
 
-            let logfile = path.join(format!("{}.log", Local::now().format("%Y%m%d.%H:%M:%S")));
+            let logfile = path.join(format!(
+                "{}.log",
+                Local::now().format("%Y%m%d.%H:%M:%S%.9f")
+            ));
             self.file = Some(BufWriter::new(StripWriter::new(File::create(logfile)?)));
         }
         Ok(())

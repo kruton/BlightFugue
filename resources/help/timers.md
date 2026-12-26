@@ -5,7 +5,9 @@ provided duration between each call.
 
 ## Creating a Timer
 
-***timer.add(secs, repeat, callback)***
+***timer.add(secs, repeat, callback[, options])***
+
+Timers created in a world keep that context. Pass `{world="name"}` for a specific destination or `{scope="global"}` to use the foreground when the timer fires. See `/help worlds`.
 
 - `secs`       The number of seconds to wait between calls to the callback function.
 - `repeat`     The number of times to repeat the timer. A repeat of 0 will run the timer indefinitely.

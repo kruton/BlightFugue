@@ -92,21 +92,30 @@ The following command line options are available when running Blightmud from a t
 
 The authoritative list for your build is always available by running `blightmud --help`, and the same reference is available in-client via `/help command_line`.
 
+## Multiple worlds
+
+Use `/world name` to connect or switch to a saved server. Use `/world -b name` to open
+another in the background. Alt-W jumps to unread activity. See [worlds](resources/help/worlds.md)
+or `/help worlds` for commands and Lua callback context.
+
+After `cargo build`, run `python3 scripts/test-worlds.py` with tmux installed to check
+switching, draft restoration, and output routing against two local servers.
+
 ## Compiling
 
 - Install rust
 - Run `cargo build` to compile
 - Run `cargo run` to run
 
-Dependencies include, openssl, alsa-libs and pkg-config
-- Ubuntu    `apt install pkg-config libssl-dev libasound2-dev libclang-dev` (libopenssl-dev on older versions)
-- Arch      `pacman -S pkgconf alsa-lib openssl clang`
+The default build includes spellchecking and runs without ALSA. Build dependencies include OpenSSL, pkg-config and libclang.
+- Ubuntu    `apt install pkg-config libssl-dev libclang-dev` (libopenssl-dev on older versions)
+- Arch      `pacman -S pkgconf openssl clang`
 
 ### Compile with text-to-speech
 
 - Install rust
-- Run `cargo build --all-features` to compile
-- Run `cargo run --all-features` to run
+- Run `cargo build --features text-to-speech` to compile
+- Run `cargo run --features text-to-speech` to run
 
 In order for this to build correctly you will need to install some additional
 dev dependencies: **libclang** and **libspeechd**. Below are some installation
@@ -124,18 +133,11 @@ build Blightmud without the spellcheck feature, use `--no-default-features`. E.g
 - Run `cargo build --no-default-features` or `cargo build --no-default-features --features text-to-speech`
 - Run `cargo run --no-default-features` or `cargo run --no-default-features --features text-to-speech` to run
 
-### Compile without audio
+### Compile with audio
 
-If you're running Blightmud on a server or system without ALSA/audio libraries, you can disable
-audio support to avoid requiring these dependencies:
-
-- Install rust
-- Run `cargo build --no-default-features --features spellcheck`
-- Run `cargo run --no-default-features --features spellcheck` to run
-
-You can combine with other features as needed:
-- With text-to-speech: `cargo build --no-default-features --features spellcheck,text-to-speech`
-- Minimal build (no audio, no spellcheck): `cargo build --no-default-features`
+Use `cargo build --features audio` or `cargo run --features audio` for sound playback.
+On Linux, install the ALSA development package first (`libasound2-dev` on Ubuntu
+or `alsa-lib` on Arch). Use `--features audio,text-to-speech` for both features.
 
 ### Nix
 

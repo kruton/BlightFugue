@@ -59,3 +59,9 @@ Returns value for specified key from disk storage.
 ```lua
 local permanent_data = json.decode(store.disk_read("pk_settings"))
 ```
+
+## World storage
+
+`store.world_write(key, value)` and `store.world_read(key)` use the current callback/selected world's memory namespace. Memory survives script reloads and disconnects and is removed when the buffer closes.
+
+`store.world_disk_write(key, value)` and `store.world_disk_read(key)` persist in an isolated namespace for that world. Keys and values remain strings. Existing `session_*` and `disk_*` methods remain shared across worlds.

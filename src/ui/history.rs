@@ -1,6 +1,24 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Mutex};
+#[derive(Default)]
+pub struct Activity {
+    pub pending: BTreeSet<u64>,
+    retained: BTreeMap<u64, usize>,
+    pub evicted: usize,
+}
+impl Activity {
+    pub fn unread(&self) -> usize {
+        self.pending.len()
+    }
+    pub fn first(&self) -> Option<u64> {
+        self.pending.first().copied()
+    }
+}
 use crate::model::{Line, Regex, TagMask};
 
 pub struct History {
+    pub activity: Arc<Mutex<Activity>>,
+    pub saved_scroll: Option<super::scroll_data::ScrollData>,
     inner: Vec<Line>,
     visible: Vec<Line>,
     tag_mask: TagMask,
@@ -13,6 +31,8 @@ impl History {
         let drain_length: usize = 1024;
         let capacity: usize = 32 * drain_length;
         Self {
+            activity: Arc::new(Mutex::new(Activity::default())),
+            saved_scroll: None,
             inner: Vec::with_capacity(capacity),
             visible: Vec::with_capacity(capacity),
             tag_mask: TagMask::default(),
@@ -35,6 +55,8 @@ impl History {
         let drain_length = drain_length.max(1);
         let capacity = 32 * drain_length;
         Self {
+            activity: Arc::new(Mutex::new(Activity::default())),
+            saved_scroll: None,
             inner: Vec::new(),
             visible: Vec::new(),
             tag_mask: TagMask::default(),
@@ -43,6 +65,77 @@ impl History {
         }
     }
 
+    pub fn show_eviction_notice(&mut self) {
+        let evicted = {
+            let mut activity = self.activity.lock().unwrap();
+            std::mem::take(&mut activity.evicted)
+        };
+        if evicted > 0 {
+            let notice = Line::from(format!(
+                "[**] {evicted} unread lines were evicted from scrollback"
+            ));
+            self.activity.lock().unwrap().pending.insert(notice.id);
+            self.retain(notice.id);
+            self.visible.insert(0, notice.clone());
+            self.inner.insert(0, notice);
+        }
+    }
+    pub fn mark_read(&self, start: usize, count: usize) {
+        let mut activity = self.activity.lock().unwrap();
+        for line in self.visible.iter().skip(start).take(count) {
+            activity.pending.remove(&line.id);
+        }
+    }
+    pub fn unread(&self) -> usize {
+        let activity = self.activity.lock().unwrap();
+        self.visible
+            .iter()
+            .filter(|line| activity.pending.contains(&line.id))
+            .map(|line| line.id)
+            .collect::<BTreeSet<_>>()
+            .len()
+    }
+    pub fn first_unread(&self) -> Option<usize> {
+        let activity = self.activity.lock().unwrap();
+        self.visible
+            .iter()
+            .position(|line| activity.pending.contains(&line.id))
+    }
+    fn evict(&self, lines: &[Line]) {
+        let mut activity = self.activity.lock().unwrap();
+        for line in lines {
+            if let Some(count) = activity.retained.get_mut(&line.id) {
+                *count -= 1;
+                if *count > 0 {
+                    continue;
+                }
+                activity.retained.remove(&line.id);
+            }
+            if activity.pending.remove(&line.id) {
+                activity.evicted += 1;
+            }
+        }
+    }
+    pub fn set_activity(&mut self, activity: Arc<Mutex<Activity>>) {
+        if Arc::ptr_eq(&self.activity, &activity) {
+            return;
+        }
+        self.evict(&self.inner);
+        self.activity = activity;
+        let mut tracker = self.activity.lock().unwrap();
+        for line in &self.inner {
+            *tracker.retained.entry(line.id).or_default() += 1;
+        }
+    }
+    fn retain(&self, id: u64) {
+        *self
+            .activity
+            .lock()
+            .unwrap()
+            .retained
+            .entry(id)
+            .or_default() += 1;
+    }
     fn rebuild_visible(&mut self) {
         self.visible = self
             .inner
@@ -62,6 +155,7 @@ impl History {
         if self.inner.len() > self.capacity {
             let excess = self.inner.len() - self.capacity;
             let drained: Vec<Line> = self.inner.drain(0..excess).collect();
+            self.evict(&drained);
             let visible_drain_count = drained
                 .iter()
                 .filter(|l| !l.is_masked(&self.tag_mask))
@@ -80,6 +174,7 @@ impl History {
         if self.inner.len() >= self.capacity {
             let drain_len = self.drain_length.min(self.inner.len());
             let drained: Vec<Line> = self.inner.drain(0..drain_len).collect();
+            self.evict(&drained);
             let visible_drain_count = drained
                 .iter()
                 .filter(|l| !l.is_masked(&self.tag_mask))
@@ -105,6 +200,7 @@ impl History {
                 if !l.is_masked(&self.tag_mask) {
                     self.visible.push(l.clone());
                 }
+                self.retain(l.id);
                 self.inner.push(l);
             }
         } else {
@@ -112,6 +208,7 @@ impl History {
             if !l.is_masked(&self.tag_mask) {
                 self.visible.push(l.clone());
             }
+            self.retain(l.id);
             self.inner.push(l);
         }
         self.drain();
@@ -121,6 +218,7 @@ impl History {
         if !line.is_masked(&self.tag_mask) {
             self.visible.push(line.clone());
         }
+        self.retain(line.id);
         self.inner.push(line);
         self.drain();
     }
@@ -130,6 +228,7 @@ impl History {
             if line.starts_with(prefix.line()) {
                 let popped = self.inner.pop();
                 if let Some(ref l) = popped {
+                    self.evict(std::slice::from_ref(l));
                     if !l.is_masked(&self.tag_mask) {
                         self.visible.pop();
                     }
@@ -160,11 +259,13 @@ impl History {
     }
 
     pub fn clear(&mut self) {
+        self.evict(&self.inner);
         self.inner.clear();
         self.visible.clear();
     }
 
     pub fn find_forward(&self, pattern: &Regex, pos: usize) -> Option<usize> {
+        let pos = pos.min(self.visible.len());
         self.visible[pos..]
             .iter()
             .position(|l| pattern.is_match(l.clean_line()))
@@ -172,6 +273,7 @@ impl History {
     }
 
     pub fn find_backward(&self, pattern: &Regex, pos: usize) -> Option<usize> {
+        let pos = pos.min(self.visible.len());
         self.visible[..pos]
             .iter()
             .rev()
@@ -641,5 +743,11 @@ mod test {
         let h = History::for_tab(0);
         assert_eq!(h.drain_length, 1);
         assert_eq!(h.capacity, 32);
+    }
+}
+
+impl Drop for History {
+    fn drop(&mut self) {
+        self.evict(&self.inner);
     }
 }

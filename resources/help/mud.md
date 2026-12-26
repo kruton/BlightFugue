@@ -17,7 +17,10 @@ Sends a command to the MUD.
 
 ##
 
-***mud.send_bytes(bytes)***
+***mud.send_to(world, text[, options])***
+Send literal text to the specified world. Use `mud.input(text, world)` to run aliases there.
+
+***mud.send_bytes(bytes[, world])***
 Sends bytes to the MUD
 
 - `bytes`       A list of bytes to send
@@ -36,7 +39,7 @@ aliases).
 
 ##
 
-***mud.connect(host, port[, tls, verify, name])***
+***mud.connect(host, port[, tls, verify, name, options])***
 Connect to a server
 
 - `host`   The host
@@ -44,6 +47,8 @@ Connect to a server
 - `tls`    Tls connection? true/false *(optional)*
 - `verify` Verify tls cert (default: true) *(optional)*
 - `name`   Server name for identification in callbacks *(optional)*
+
+- `options` World options from `/help worlds`. Set `background=true` to keep the displayed buffer or `false` to select the new one.
 
 ##
 
@@ -82,6 +87,8 @@ mud.on_connect(function (host, port, info)
 end)
 ```
 
+- `options` World options from `/help worlds`. Set `background=true` to keep the displayed buffer or `false` to select the new one.
+
 ##
 
 ***mud.on_connect_failed(callback)***
@@ -100,12 +107,11 @@ end)
 ***mud.disconnect([world [, close]])***
 Disconnect from the current mud.
 
-The optional `world` selects a world by name; omitted or nil means the active
+The optional `world` selects a world by name; omitted or nil means the current
 world. With `close=true` (used by `/dc` and `/disconnect`), the buffer closes
 after disconnecting if it has no unread output. Calling `/dc` on an already
 disconnected world closes it even if it has unread output. Closing the active
-world displays the next world alphabetically, or an empty default buffer if
-there are no other worlds.
+world displays the next buffer in opening order, including the console.
 
 Connection lookup, connection attempts, success, failure, and disconnection
 messages are written to the corresponding world's buffer. A pending attempt
@@ -119,20 +125,20 @@ Registers a callback that is triggered upon disconnecting from a server.
 - `callback`   A Lua function to be called upon disconnect.
 
 ```lua
-blight.on_disconnect(function ()
+mud.on_disconnect(function ()
     blight.output("Disconnected from server")
 end)
 ```
 
 ##
 
-***mud.is_connected() -> bool***
+***mud.is_connected([world]) -> bool***
 Returns mud connection state
 
 ##
 
-***mud.reconnect()***
-Reconnect to the current/last connected server
+***mud.reconnect([world])***
+Reconnect to the specified world or the current callback’s world.
 
 ##
 

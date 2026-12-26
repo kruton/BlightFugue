@@ -21,6 +21,7 @@ impl UserData for Server {
                     "port" => Ok(this.connection.port.into_lua(ctx)?),
                     "tls" => Ok(this.connection.tls.into_lua(ctx)?),
                     "verify_cert" => Ok(this.connection.verify_cert.into_lua(ctx)?),
+                    "options" => Ok(options_table(ctx, &this.connection.options)?.into_lua(ctx)?),
                     _ => Err(mlua::Error::external(format!("Invalid index: {key}"))),
                 }
             },
@@ -45,12 +46,81 @@ impl ServerLoader {
     }
 }
 
+pub(crate) fn parse_options(
+    table: mlua::Table,
+) -> mlua::Result<crate::model::connection::WorldOptions> {
+    let mut options = crate::model::connection::WorldOptions::default();
+    options.script = table.get("script")?;
+    options.reconnect = table.get::<Option<bool>>("reconnect")?.unwrap_or(false);
+    options.codec = table.get("codec")?;
+    if let Some(codec) = &options.codec {
+        if encoding_rs::Encoding::for_label(codec.as_bytes()).is_none() {
+            return Err(mlua::Error::external("Unknown codec"));
+        }
+    }
+    options.protocols = table.get("protocols")?;
+    options.notifications = table
+        .get::<Option<String>>("notifications")?
+        .unwrap_or_else(|| "visual".into());
+    if !["visual", "first-activity", "speech"].contains(&options.notifications.as_str()) {
+        return Err(mlua::Error::external("Unknown notification policy"));
+    }
+    if let Some(settings) = table.get::<Option<mlua::Table>>("settings")? {
+        for pair in settings.pairs::<String, bool>() {
+            let (key, value) = pair?;
+            if ![
+                "echo_input",
+                "last_command",
+                "save_history",
+                "smart_history",
+                "command_search",
+                "logging_enabled",
+                "log_timestamps",
+                "keepalive_enabled",
+            ]
+            .contains(&key.as_str())
+            {
+                return Err(mlua::Error::external(format!(
+                    "Setting cannot be overridden per world: {key}"
+                )));
+            }
+            options.settings.insert(key, value);
+        }
+    }
+    Ok(options)
+}
+
+fn options_table(
+    ctx: &mlua::Lua,
+    options: &crate::model::connection::WorldOptions,
+) -> mlua::Result<mlua::Table> {
+    let table = ctx.create_table()?;
+    table.set("script", options.script.clone())?;
+    table.set("reconnect", options.reconnect)?;
+    table.set("codec", options.codec.clone())?;
+    table.set("protocols", options.protocols.clone())?;
+    table.set("notifications", options.notifications.clone())?;
+    let settings = ctx.create_table()?;
+    for (key, value) in &options.settings {
+        settings.set(key.clone(), *value)?;
+    }
+    table.set("settings", settings)?;
+    Ok(table)
+}
+
 impl UserData for Servers {
     fn add_methods<T: UserDataMethods<Self>>(methods: &mut T) {
         methods.add_function(
             "add",
             |_,
-             (name, host, port, tls, verify): (String, String, u16, bool, Option<bool>)|
+             (name, host, port, tls, verify, options): (
+                String,
+                String,
+                u16,
+                Option<bool>,
+                Option<bool>,
+                Option<mlua::Table>,
+            )|
              -> mlua::Result<()> {
                 let mut servers = ServerLoader::get()?;
 
@@ -61,10 +131,11 @@ impl UserData for Servers {
                     )))
                 } else {
                     let connection = Connection {
+                        options: options.map(parse_options).transpose()?.unwrap_or_default(),
                         host,
                         port,
-                        tls,
-                        verify_cert: verify.unwrap_or(false),
+                        tls: tls.unwrap_or(false),
+                        verify_cert: verify.unwrap_or(tls.unwrap_or(false)),
                         name: None,
                     };
                     servers.insert(name, connection);
@@ -73,6 +144,39 @@ impl UserData for Servers {
                 }
             },
         );
+        methods.add_function("set_options", |_, (name, table): (String, mlua::Table)| {
+            let mut servers = ServerLoader::get()?;
+            let server = servers
+                .get_mut(&name)
+                .ok_or_else(|| mlua::Error::external(format!("No saved server: {name}")))?;
+            server.options = parse_options(table)?;
+            servers.save();
+            Ok(())
+        });
+        for (method, reuse) in [("connect", false), ("open_world", true)] {
+            methods.add_function(
+                method,
+                move |ctx, (name, background): (String, Option<bool>)| {
+                    let backend: super::backend::Backend =
+                        ctx.named_registry_value(super::constants::BACKEND)?;
+                    if reuse {
+                        let existing = backend.writer.world_manager.as_ref().and_then(|manager| {
+                            let worlds = manager.lock().unwrap();
+                            let key = worlds.resolve_world(&name)?;
+                            worlds.worlds.get(&key)?.definition.clone()
+                        });
+                        if let Some(connection) = existing {
+                            return backend.writer.connect(connection, background);
+                        }
+                    }
+                    let mut connection = ServerLoader::get()?
+                        .remove(&name)
+                        .ok_or_else(|| mlua::Error::external(format!("No saved server: {name}")))?;
+                    connection.name = Some(name);
+                    backend.writer.connect(connection, background)
+                },
+            );
+        }
         methods.add_function("remove", |_, name: String| -> mlua::Result<()> {
             let mut servers = ServerLoader::get()?;
             if servers.remove(&name).is_some() {

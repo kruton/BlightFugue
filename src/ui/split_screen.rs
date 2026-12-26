@@ -228,8 +228,13 @@ impl UserInterface for SplitScreen {
             )
             .unwrap(); // Set scroll region, non origin mode
             self.redraw_top_area()?;
-            self.reset_scroll()?;
+            if self.scroll_data.active {
+                self.draw_scroll()?;
+            } else {
+                self.reset_scroll()?;
+            }
             self.redraw_status_area()?;
+            self.print_prompt_input(&self.prompt_input.clone(), self.prompt_input_pos);
             self.screen.flush()?;
             write!(
                 self.screen,
@@ -401,6 +406,7 @@ impl UserInterface for SplitScreen {
             for i in 0..output_range {
                 let index = output_start_index + i as usize;
                 let line_no = self.output_start_line + i;
+                self.history.mark_read(index, 1);
                 let rendered = self.render_history_line(index);
                 write!(
                     self.screen,
@@ -412,6 +418,7 @@ impl UserInterface for SplitScreen {
             }
         } else {
             for i in 0..self.history.len() {
+                self.history.mark_read(i, 1);
                 let rendered = self.render_history_line(i);
                 write!(
                     self.screen,
@@ -451,10 +458,12 @@ impl UserInterface for SplitScreen {
     fn scroll_down(&mut self) -> Result<()> {
         self.scroll_data.clamp(&self.history);
         if self.scroll_data.active {
-            let output_range = self.scroll_range() as i32;
-            let max_start_index: i32 = self.history.len() as i32 - output_range;
+            let max_start_index = self
+                .history
+                .len()
+                .saturating_sub(self.visible_scroll_rows() as usize);
             let new_start_index = self.scroll_data.pos + 5;
-            if new_start_index >= max_start_index as usize {
+            if new_start_index >= max_start_index {
                 self.reset_scroll()?;
             } else {
                 self.scroll_data.pos = new_start_index;
@@ -564,10 +573,7 @@ impl UserInterface for SplitScreen {
         let height = StatusArea::clamp_height(height) as u16;
         self.status_area
             .set_height(height, self.height - height - PROMPT_HEIGHT);
-        self.setup()?;
-        let input_str = self.prompt_input.as_str().to_owned();
-        self.print_prompt_input(&input_str, self.prompt_input_pos);
-        Ok(())
+        self.setup()
     }
 
     fn set_show_tags(&mut self, show: bool) -> Result<()> {
@@ -615,6 +621,25 @@ impl UserInterface for SplitScreen {
         self.redraw_top_area()
     }
 
+    fn set_world_indicator(&mut self, text: String) -> Result<()> {
+        let options = super::TopRowOpts {
+            name: Some("world_indicator".into()),
+            body: Some(super::TopRowBody::Text(text)),
+            visible: Some(true),
+            ..Default::default()
+        };
+        if let Some(index) = self.top_area.find("world_indicator") {
+            self.top_area.apply_opts(index, options);
+            self.redraw_top_area()
+        } else {
+            self.top_area.add_row(options);
+            self.setup()
+        }
+    }
+    fn replace_top_area(&mut self, area: super::top_area::TopArea) -> Result<()> {
+        self.top_area = area;
+        self.setup()
+    }
     fn set_top_row(
         &mut self,
         selector: super::TopRowSelector,
@@ -675,15 +700,19 @@ impl UserInterface for SplitScreen {
         Ok((self.screen, self.history))
     }
 
-    fn swap_history(&mut self, new: History) -> Result<History> {
-        // Reset the per-history scroll state — scroll_pos is meaningless
-        // against a different buffer.
-        self.scroll_data = ScrollData::new();
+    fn swap_history(&mut self, mut new: History) -> Result<History> {
+        new.show_eviction_notice();
+        self.history.saved_scroll = Some(self.scroll_data.clone());
+        self.scroll_data = new.saved_scroll.take().unwrap_or_else(ScrollData::new);
         let old = std::mem::replace(&mut self.history, new);
-        // Re-apply the current tag mask so the new history's `visible`
-        // view is consistent with the screen's filter.
         self.history.set_tag_mask(self.tag_mask.clone());
-        // Repaint with the new buffer.
+        if let Some(index) = self.history.first_unread() {
+            self.scroll_data.active = self.history.len() - index > self.output_range() as usize;
+            self.scroll_data.split = false;
+            self.scroll_data.pos = index;
+        }
+        self.status_area
+            .set_scroll_marker(self.scroll_data.active && !self.scroll_data.split);
         self.setup()?;
         Ok(old)
     }
@@ -777,6 +806,8 @@ impl SplitScreen {
             line.print_line().unwrap_or_default().to_string()
         };
         if self.scroll_data.not_scrolled_or_split() {
+            self.history
+                .mark_read(self.history.len().saturating_sub(1), 1);
             write!(
                 self.screen,
                 "{}\r\n{}{}",
@@ -876,8 +907,16 @@ impl SplitScreen {
         Ok(())
     }
 
+    fn visible_scroll_rows(&self) -> u16 {
+        if self.scroll_data.split {
+            self.scroll_range()
+        } else {
+            self.output_range()
+        }
+    }
+
     fn draw_scroll(&mut self) -> Result<()> {
-        let output_range = self.scroll_range();
+        let output_range = self.visible_scroll_rows();
         for i in 0..output_range {
             let index = self.scroll_data.pos + i as usize;
             if index >= self.history.len() {
@@ -887,6 +926,7 @@ impl SplitScreen {
                 break;
             }
             let line_no = self.output_start_line + i;
+            self.history.mark_read(index, 1);
             let mut rendered = self.render_history_line(index);
             if let Some(pattern) = &self.scroll_data.hilite {
                 rendered = pattern

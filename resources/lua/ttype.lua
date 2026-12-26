@@ -3,7 +3,8 @@ core.enable_protocol(24)
 local program, _ = blight.version()
 local term = os.getenv("TERM") or "xterm-256color"
 
-local index = 1
+local indices = {}
+local function key() return blight.current_world() or "\0console" end
 local auto_reader_mode = true
 
 local mod = {}
@@ -33,7 +34,7 @@ local NEGOTIATION_STACK = {}
 local reader_mode = false
 
 local function init()
-    index = 1
+    indices[key()] = 1
     if auto_reader_mode then
         if (tts.is_available() and tts.is_enabled()) or blight.is_reader_mode() then
             mtts = mtts | mod.MTTS_SCREEN_READER
@@ -69,13 +70,13 @@ end
 
 core.subneg_recv(function(proto, recv)
     if proto == 24 and recv[1] == 1 then
-        local data = NEGOTIATION_STACK[index]:upper()
+        local data = NEGOTIATION_STACK[indices[key()] or 1]:upper()
         blight.debug("[TTYPE] Negotiating: " .. data)
         local payload = concat({ 0 }, string_to_bytes(data))
         core.subneg_send(24, payload)
-        index = index + 1
-        if index > #NEGOTIATION_STACK then
-            index = #NEGOTIATION_STACK
+        indices[key()] = (indices[key()] or 1) + 1
+        if indices[key()] > #NEGOTIATION_STACK then
+            indices[key()] = #NEGOTIATION_STACK
         end
     end
 end)

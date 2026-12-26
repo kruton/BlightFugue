@@ -44,19 +44,23 @@ impl UserData for Mud {
             let backend: Backend = ctx.named_registry_value(BACKEND)?;
             backend
                 .writer
-                .send(Event::MudOutput("".to_string(), Line::from(msg)))
+                .send(Event::MudOutput(
+                    backend.writer.current().unwrap_or_default(),
+                    Line::from(msg),
+                ))
                 .unwrap();
             Ok(())
         });
         methods.add_function(
             "connect",
             |ctx,
-             (host, port, tls, verify, name): (
+             (host, port, tls, verify, name, options): (
                 String,
                 u16,
                 Option<bool>,
                 Option<bool>,
                 Option<String>,
+                Option<mlua::Table>,
             )| {
                 let backend: Backend = ctx.named_registry_value(BACKEND)?;
                 let use_tls = tls.unwrap_or(false);
@@ -65,17 +69,24 @@ impl UserData for Mud {
                 } else {
                     false
                 };
-                backend
-                    .writer
-                    .send(Event::Connect(Connection {
+                let background = match &options {
+                    Some(table) => table.get("background")?,
+                    None => None,
+                };
+                backend.writer.connect(
+                    Connection {
+                        options: options
+                            .map(super::servers::parse_options)
+                            .transpose()?
+                            .unwrap_or_default(),
                         host,
                         port,
                         tls: use_tls,
                         verify_cert,
                         name,
-                    }))
-                    .unwrap();
-                Ok(())
+                    },
+                    background,
+                )
             },
         );
         methods.add_function(
@@ -164,16 +175,22 @@ impl UserData for Mud {
             backend.writer.send(Event::SwitchWorld(world)).unwrap();
             Ok(())
         });
-        methods.add_function("active_world", |ctx, _: ()| -> mlua::Result<String> {
-            let blight: mlua::AnyUserData = ctx.globals().get("blight")?;
-            let func: mlua::Function = blight.get("active_world")?;
-            func.call(())
-        });
-        methods.add_function("current_world", |ctx, _: ()| -> mlua::Result<String> {
-            let blight: mlua::AnyUserData = ctx.globals().get("blight")?;
-            let func: mlua::Function = blight.get("current_world")?;
-            func.call(())
-        });
+        methods.add_function(
+            "active_world",
+            |ctx, _: ()| -> mlua::Result<Option<String>> {
+                let blight: mlua::AnyUserData = ctx.globals().get("blight")?;
+                let func: mlua::Function = blight.get("active_world")?;
+                func.call(())
+            },
+        );
+        methods.add_function(
+            "current_world",
+            |ctx, _: ()| -> mlua::Result<Option<String>> {
+                let blight: mlua::AnyUserData = ctx.globals().get("blight")?;
+                let func: mlua::Function = blight.get("current_world")?;
+                func.call(())
+            },
+        );
         methods.add_function("worlds", |ctx, _: ()| -> mlua::Result<mlua::Table> {
             let blight: mlua::AnyUserData = ctx.globals().get("blight")?;
             let func: mlua::Function = blight.get("worlds")?;
@@ -284,6 +301,7 @@ mod test_mud {
         assert_event(
             "mud.connect(\"hostname\", 99)",
             Event::Connect(Connection {
+                options: Default::default(),
                 host: "hostname".to_string(),
                 port: 99,
                 tls: false,
@@ -294,6 +312,7 @@ mod test_mud {
         assert_event(
             "mud.connect(\"hostname\", 99, false)",
             Event::Connect(Connection {
+                options: Default::default(),
                 host: "hostname".to_string(),
                 port: 99,
                 tls: false,
@@ -304,6 +323,7 @@ mod test_mud {
         assert_event(
             "mud.connect(\"hostname\", 99, true)",
             Event::Connect(Connection {
+                options: Default::default(),
                 host: "hostname".to_string(),
                 port: 99,
                 tls: true,
@@ -314,6 +334,7 @@ mod test_mud {
         assert_event(
             "mud.connect(\"hostname\", 99, true, true)",
             Event::Connect(Connection {
+                options: Default::default(),
                 host: "hostname".to_string(),
                 port: 99,
                 tls: true,
@@ -324,6 +345,7 @@ mod test_mud {
         assert_event(
             "mud.connect(\"hostname\", 99, true, false)",
             Event::Connect(Connection {
+                options: Default::default(),
                 host: "hostname".to_string(),
                 port: 99,
                 tls: true,
@@ -334,6 +356,7 @@ mod test_mud {
         assert_event(
             "mud.connect(\"hostname\", 99, true, false, \"myserver\")",
             Event::Connect(Connection {
+                options: Default::default(),
                 host: "hostname".to_string(),
                 port: 99,
                 tls: true,

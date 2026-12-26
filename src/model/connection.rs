@@ -7,7 +7,31 @@ use std::fmt;
 use std::path::PathBuf;
 
 #[derive(Debug, PartialEq, Eq, Deserialize, Serialize, Clone)]
+#[serde(default)]
+pub struct WorldOptions {
+    pub script: Option<String>,
+    pub settings: HashMap<String, bool>,
+    pub reconnect: bool,
+    pub codec: Option<String>,
+    pub protocols: Option<Vec<u8>>,
+    pub notifications: String,
+}
+impl Default for WorldOptions {
+    fn default() -> Self {
+        Self {
+            script: None,
+            settings: HashMap::new(),
+            reconnect: false,
+            codec: None,
+            protocols: None,
+            notifications: "visual".into(),
+        }
+    }
+}
+#[derive(Debug, PartialEq, Eq, Deserialize, Serialize, Clone)]
 pub struct Connection {
+    #[serde(default)]
+    pub options: WorldOptions,
     pub host: String,
     pub port: u16,
     #[serde(default)]
@@ -21,6 +45,7 @@ pub struct Connection {
 impl Connection {
     pub fn new(host: &str, port: u16, tls: bool, verify_cert: bool) -> Self {
         Self {
+            options: WorldOptions::default(),
             host: host.to_owned(),
             port,
             tls,
@@ -37,6 +62,7 @@ impl Connection {
         name: Option<String>,
     ) -> Self {
         Self {
+            options: WorldOptions::default(),
             host: host.to_owned(),
             port,
             tls,
@@ -72,6 +98,22 @@ impl SaveData for Servers {
 mod test_connection {
 
     use super::*;
+
+    #[test]
+    fn saved_definitions_without_options_remain_compatible() {
+        let connection: Connection =
+            ron::from_str(r#"(host:"example.com",port:7777,tls:true,verify_cert:true)"#).unwrap();
+        assert_eq!(connection.options, WorldOptions::default());
+        let mut configured = connection;
+        configured.options.script = Some("example.lua".into());
+        configured.options.reconnect = true;
+        configured
+            .options
+            .settings
+            .insert("echo_input".into(), false);
+        let saved = ron::to_string(&configured).unwrap();
+        assert_eq!(ron::from_str::<Connection>(&saved).unwrap(), configured);
+    }
 
     #[test]
     fn confirm_disp() {

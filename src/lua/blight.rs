@@ -12,20 +12,19 @@ use log::debug;
 use mlua::{
     AnyUserData, FromLua, Function, Result as LuaResult, Table, UserData, UserDataMethods, Variadic,
 };
-use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
 #[derive(Clone, FromLua)]
 pub struct Blight {
-    main_writer: Sender<Event>,
+    main_writer: super::backend::ContextSender,
     output_lines: Vec<Line>,
     ui_events: Vec<UiEvent>,
+    pub in_key_binding: bool,
     pub screen_dimensions: (u16, u16),
     pub core_mode: bool,
     pub reader_mode: bool,
     pub _tts_enabled: bool,
-    tag_mask: TagMask,
-    history_capacity: usize,
+    display: crate::session::WorldDisplay,
     /// Reference to the session's TabSet for read-only Lua access via
     /// `blight.tabs()` / `blight.active_tab()`. None in unit tests.
     tab_set: Option<Arc<Mutex<TabSet>>>,
@@ -33,17 +32,17 @@ pub struct Blight {
 }
 
 impl Blight {
-    pub fn new(writer: Sender<Event>) -> Self {
+    pub fn new(writer: impl Into<super::backend::ContextSender>) -> Self {
         Self {
-            main_writer: writer,
+            main_writer: writer.into(),
             output_lines: vec![],
             ui_events: vec![],
+            in_key_binding: false,
             screen_dimensions: (0, 0),
             core_mode: false,
             reader_mode: false,
             _tts_enabled: false,
-            tag_mask: TagMask::default(),
-            history_capacity: 32768,
+            display: Default::default(),
             tab_set: None,
             world_manager: None,
         }
@@ -61,10 +60,38 @@ impl Blight {
         self.world_manager.clone()
     }
 
+    fn display_value<T>(&mut self, f: impl FnOnce(&mut crate::session::WorldDisplay) -> T) -> T {
+        if let Some(manager) = &self.world_manager {
+            let mut worlds = manager.lock().unwrap();
+            let name = self
+                .main_writer
+                .origin()
+                .unwrap_or_else(|| worlds.active_world.clone());
+            if let Some(world) = worlds.worlds.get_mut(&name) {
+                return f(&mut world.display);
+            }
+        }
+        f(&mut self.display)
+    }
+
+    fn update_mask(&mut self, change: impl FnOnce(&mut TagMask)) -> LuaResult<()> {
+        let mask = self.display_value(|display| {
+            change(&mut display.tag_mask);
+            display.tag_mask.clone()
+        });
+        self.main_writer
+            .send(Event::SetTagMask(mask))
+            .map_err(mlua::Error::external)
+    }
+
     pub fn get_current_tab_set(&self) -> Option<Arc<Mutex<TabSet>>> {
         if let Some(wm) = &self.world_manager {
             if let Ok(mgr) = wm.lock() {
-                return Some(mgr.get_active_world().tab_set.clone());
+                let context = self.main_writer.origin();
+                return mgr
+                    .worlds
+                    .get(context.as_ref().unwrap_or(&mgr.active_world))
+                    .map(|w| w.tab_set.clone());
             }
         }
         self.tab_set.clone()
@@ -81,6 +108,10 @@ impl Blight {
         self.core_mode = mode;
     }
 
+    pub fn discard_world_output(&mut self, world: &str) {
+        self.output_lines
+            .retain(|line| line.world.as_deref() != Some(world));
+    }
     pub fn get_output_lines(&mut self) -> Vec<Line> {
         let return_lines = self.output_lines.clone();
         self.output_lines.clear();
@@ -200,7 +231,20 @@ impl UserData for Blight {
         methods.add_function("output", |ctx, strings: Variadic<String>| {
             let this_aux = ctx.globals().get::<AnyUserData>("blight")?;
             let mut this = this_aux.borrow_mut::<Blight>()?;
-            this.output_lines.push(Line::from(strings.join(" ")));
+            let mut line = Line::from(strings.join(" "));
+            line.world = this.main_writer.current();
+            if let Some(wm) = &this.world_manager {
+                let worlds = wm.lock().unwrap();
+                let name = line
+                    .world
+                    .clone()
+                    .unwrap_or_else(|| crate::session::CONSOLE.into());
+                if let Some(world) = worlds.worlds.get(&name) {
+                    line.owner = Some((world.id, world.scope_epoch));
+                    line.world = Some(name);
+                }
+            }
+            this.output_lines.push(line);
             Ok(())
         });
         methods.add_function("terminal_dimensions", |ctx, _: ()| {
@@ -234,7 +278,16 @@ impl UserData for Blight {
                     .send(Event::Error(format!("Invalid ui command: {cmd}")))
                     .unwrap();
             } else {
-                this.ui_events.push(event);
+                if this.world_manager.is_some()
+                    && (!this.in_key_binding
+                        || this.main_writer.current() != this.main_writer.foreground())
+                {
+                    this.main_writer
+                        .send(Event::UiCommand(event))
+                        .map_err(mlua::Error::external)?;
+                } else {
+                    this.ui_events.push(event);
+                }
             }
             Ok(())
         });
@@ -252,20 +305,17 @@ impl UserData for Blight {
             let this = this_aux.borrow::<Blight>()?;
             Ok(this.reader_mode)
         });
-        methods.add_function("status_height", |ctx, requested: Option<u16>| {
-            let height: u16 = if let Some(height) = requested {
-                let height = height.clamp(0, 5);
-                let this_aux = ctx.globals().get::<AnyUserData>("blight")?;
-                let this = this_aux.borrow::<Blight>()?;
+        methods.add_function("status_height", |ctx, value: Option<u16>| {
+            let ud: AnyUserData = ctx.globals().get("blight")?;
+            let mut this = ud.borrow_mut::<Blight>()?;
+            if let Some(value) = value {
+                let value = value.min(5);
+                this.display_value(|display| display.status_height = value);
                 this.main_writer
-                    .send(Event::StatusAreaHeight(height))
-                    .unwrap();
-                ctx.set_named_registry_value(STATUS_AREA_HEIGHT, height)?;
-                height
-            } else {
-                ctx.named_registry_value(STATUS_AREA_HEIGHT)?
-            };
-            Ok(height)
+                    .send(Event::StatusAreaHeight(value))
+                    .map_err(mlua::Error::external)?;
+            }
+            Ok(this.display_value(|display| display.status_height))
         });
         methods.add_function("status_line", |ctx, (index, line): (usize, String)| {
             let this_aux = ctx.globals().get::<AnyUserData>("blight")?;
@@ -368,75 +418,55 @@ impl UserData for Blight {
                 .unwrap();
             Ok(())
         });
-        methods.add_function(
-            "show_tags",
-            |ctx, val: Option<bool>| -> mlua::Result<bool> {
-                if let Some(val) = val {
-                    let this_aux = ctx.globals().get::<AnyUserData>("blight")?;
-                    let this = this_aux.borrow::<Blight>()?;
-                    this.main_writer.send(Event::ShowTags(val)).unwrap();
-                    ctx.set_named_registry_value(SHOW_TAGS, val)?;
-                }
-                Ok(ctx.named_registry_value(SHOW_TAGS).unwrap_or(false))
-            },
-        );
+        methods.add_function("show_tags", |ctx, value: Option<bool>| {
+            let ud: AnyUserData = ctx.globals().get("blight")?;
+            let mut this = ud.borrow_mut::<Blight>()?;
+            if let Some(value) = value {
+                this.display_value(|display| display.show_tags = value);
+                this.main_writer
+                    .send(Event::ShowTags(value))
+                    .map_err(mlua::Error::external)?;
+            }
+            Ok(this.display_value(|display| display.show_tags))
+        });
         methods.add_function("filter_tag_color", |ctx, color: Option<String>| {
-            let this_aux = ctx.globals().get::<AnyUserData>("blight")?;
-            let mut this = this_aux.borrow_mut::<Blight>()?;
-            this.tag_mask.color = color.filter(|c| c.as_str().display_width() == 0);
-            this.main_writer
-                .send(Event::SetTagMask(this.tag_mask.clone()))
-                .unwrap();
-            Ok(())
+            let ud: AnyUserData = ctx.globals().get("blight")?;
+            let mut this = ud.borrow_mut::<Blight>()?;
+            this.update_mask(|mask| mask.color = color.filter(|c| c.as_str().display_width() == 0))
         });
         methods.add_function("filter_tag_key", |ctx, key: Option<String>| {
-            let this_aux = ctx.globals().get::<AnyUserData>("blight")?;
-            let mut this = this_aux.borrow_mut::<Blight>()?;
-            this.tag_mask.key = key;
-            this.main_writer
-                .send(Event::SetTagMask(this.tag_mask.clone()))
-                .unwrap();
-            Ok(())
+            let ud: AnyUserData = ctx.globals().get("blight")?;
+            let mut this = ud.borrow_mut::<Blight>()?;
+            this.update_mask(|mask| mask.key = key)
         });
         methods.add_function("filter_tag_symbol", |ctx, symbol: Option<String>| {
-            let this_aux = ctx.globals().get::<AnyUserData>("blight")?;
-            let mut this = this_aux.borrow_mut::<Blight>()?;
-            this.tag_mask.symbol = symbol.and_then(|s| s.chars().next());
-            this.main_writer
-                .send(Event::SetTagMask(this.tag_mask.clone()))
-                .unwrap();
-            Ok(())
-        });
-        methods.add_function("filter_tag_reverse", |ctx, val: Option<bool>| {
-            let this_aux = ctx.globals().get::<AnyUserData>("blight")?;
-            let mut this = this_aux.borrow_mut::<Blight>()?;
-            if let Some(val) = val {
-                this.tag_mask.reverse = val;
-                this.main_writer
-                    .send(Event::SetTagMask(this.tag_mask.clone()))
-                    .unwrap();
-            }
-            Ok(this.tag_mask.reverse)
+            let ud: AnyUserData = ctx.globals().get("blight")?;
+            let mut this = ud.borrow_mut::<Blight>()?;
+            this.update_mask(|mask| mask.symbol = symbol.and_then(|s| s.chars().next()))
         });
         methods.add_function("filter_tag_reset", |ctx, ()| {
-            let this_aux = ctx.globals().get::<AnyUserData>("blight")?;
-            let mut this = this_aux.borrow_mut::<Blight>()?;
-            this.tag_mask = TagMask::default();
-            this.main_writer
-                .send(Event::SetTagMask(this.tag_mask.clone()))
-                .unwrap();
-            Ok(())
+            let ud: AnyUserData = ctx.globals().get("blight")?;
+            let mut this = ud.borrow_mut::<Blight>()?;
+            this.update_mask(|mask| *mask = TagMask::default())
         });
-        methods.add_function("history_capacity", |ctx, capacity: Option<usize>| {
-            let this_aux = ctx.globals().get::<AnyUserData>("blight")?;
-            let mut this = this_aux.borrow_mut::<Blight>()?;
-            if let Some(capacity) = capacity {
-                this.history_capacity = capacity;
-                this.main_writer
-                    .send(Event::SetHistoryCapacity(capacity))
-                    .unwrap();
+        methods.add_function("filter_tag_reverse", |ctx, val: Option<bool>| {
+            let ud: AnyUserData = ctx.globals().get("blight")?;
+            let mut this = ud.borrow_mut::<Blight>()?;
+            if let Some(val) = val {
+                this.update_mask(|mask| mask.reverse = val)?;
             }
-            Ok(this.history_capacity)
+            Ok(this.display_value(|display| display.tag_mask.reverse))
+        });
+        methods.add_function("history_capacity", |ctx, value: Option<usize>| {
+            let ud: AnyUserData = ctx.globals().get("blight")?;
+            let mut this = ud.borrow_mut::<Blight>()?;
+            if let Some(value) = value {
+                this.display_value(|display| display.history_capacity = value);
+                this.main_writer
+                    .send(Event::SetHistoryCapacity(value))
+                    .map_err(mlua::Error::external)?;
+            }
+            Ok(this.display_value(|display| display.history_capacity))
         });
         methods.add_function("find_backward", |ctx, re: Regex| {
             let this_aux = ctx.globals().get::<AnyUserData>("blight")?;
@@ -624,26 +654,76 @@ impl UserData for Blight {
             Ok("main".to_string())
         });
 
-        methods.add_function("active_world", |ctx, _: ()| -> mlua::Result<String> {
-            let this_aux = ctx.globals().get::<AnyUserData>("blight")?;
-            let this = this_aux.borrow::<Blight>()?;
-            if let Some(wm) = &this.world_manager {
-                if let Ok(mgr) = wm.lock() {
-                    return Ok(mgr.active_world.clone());
+        methods.add_function(
+            "active_world",
+            |ctx, _: ()| -> mlua::Result<Option<String>> {
+                let this_aux = ctx.globals().get::<AnyUserData>("blight")?;
+                let this = this_aux.borrow::<Blight>()?;
+                if let Some(wm) = &this.world_manager {
+                    if let Ok(mgr) = wm.lock() {
+                        return Ok((mgr.active_world != crate::session::CONSOLE)
+                            .then(|| mgr.active_world.clone()));
+                    }
                 }
-            }
-            Ok("default".to_string())
-        });
+                Ok(None)
+            },
+        );
 
-        methods.add_function("current_world", |ctx, _: ()| -> mlua::Result<String> {
-            let this_aux = ctx.globals().get::<AnyUserData>("blight")?;
-            let this = this_aux.borrow::<Blight>()?;
-            if let Some(wm) = &this.world_manager {
-                if let Ok(mgr) = wm.lock() {
-                    return Ok(mgr.active_world.clone());
-                }
-            }
-            Ok("default".to_string())
+        methods.add_function(
+            "callback_world",
+            |ctx, _: ()| -> mlua::Result<Option<String>> {
+                let backend: super::backend::Backend = ctx.named_registry_value(BACKEND)?;
+                Ok(backend
+                    .writer
+                    .origin()
+                    .filter(|w| w != crate::session::CONSOLE))
+            },
+        );
+        methods.add_function("show_console", |ctx, _: ()| {
+            let backend: super::backend::Backend = ctx.named_registry_value(BACKEND)?;
+            backend
+                .writer
+                .send(Event::SwitchWorld(crate::session::CONSOLE.into()))
+                .map_err(mlua::Error::external)
+        });
+        methods.add_function("next_activity", |ctx, _: ()| {
+            let backend: super::backend::Backend = ctx.named_registry_value(BACKEND)?;
+            backend
+                .writer
+                .send(Event::NextActivity)
+                .map_err(mlua::Error::external)
+        });
+        methods.add_function(
+            "with_world",
+            |ctx, (world, callback): (Option<String>, Function)| {
+                let backend: super::backend::Backend = ctx.named_registry_value(BACKEND)?;
+                let world =
+                    if let (Some(wm), Some(selector)) = (&backend.writer.world_manager, &world) {
+                        Some(wm.lock().unwrap().resolve_world(selector).ok_or_else(|| {
+                            mlua::Error::external(format!("No such world: {selector}"))
+                        })?)
+                    } else {
+                        world
+                    };
+                backend
+                    .writer
+                    .with_context(world, || callback.call::<mlua::MultiValue>(()))
+            },
+        );
+        methods.add_function("with_foreground", |ctx, callback: Function| {
+            let backend: super::backend::Backend = ctx.named_registry_value(BACKEND)?;
+            backend
+                .writer
+                .with_context(backend.writer.foreground(), || {
+                    callback.call::<mlua::MultiValue>(())
+                })
+        });
+        methods.add_function("current_world", |ctx, _: ()| {
+            let backend: super::backend::Backend = ctx.named_registry_value(BACKEND)?;
+            Ok(backend
+                .writer
+                .current()
+                .filter(|w| w != crate::session::CONSOLE))
         });
 
         methods.add_function(
@@ -653,8 +733,15 @@ impl UserData for Blight {
                 let this = this_aux.borrow::<Blight>()?;
                 if let Some(wm) = &this.world_manager {
                     if let Ok(mgr) = wm.lock() {
-                        let target = world.as_deref().unwrap_or(&mgr.active_world);
-                        if let Some(w) = mgr.worlds.get(target) {
+                        let origin = this.main_writer.origin();
+                        let target = world
+                            .as_deref()
+                            .or(origin.as_deref())
+                            .unwrap_or(&mgr.active_world);
+                        let resolved = mgr
+                            .resolve_world(target)
+                            .unwrap_or_else(|| target.to_string());
+                        if let Some(w) = mgr.worlds.get(&resolved) {
                             if let Ok(conn) = w.connection.try_lock() {
                                 return Ok(conn.connected());
                             }
@@ -691,9 +778,33 @@ impl UserData for Blight {
             if let Some(wm) = &this.world_manager {
                 if let Ok(mgr) = wm.lock() {
                     let mut i = 1;
-                    for (name, world) in &mgr.worlds {
+                    for name in &mgr.order {
+                        if name == crate::session::CONSOLE {
+                            continue;
+                        }
+                        let Some(world) = mgr.worlds.get(name) else {
+                            continue;
+                        };
                         let w_table = ctx.create_table()?;
                         w_table.set("name", name.clone())?;
+                        w_table.set("id", world.id)?;
+                        w_table.set(
+                            "stored_server_name",
+                            world.definition.as_ref().and_then(|c| c.name.clone()),
+                        )?;
+                        w_table.set(
+                            "unread",
+                            world
+                                .tab_set
+                                .lock()
+                                .unwrap()
+                                .activity
+                                .lock()
+                                .unwrap()
+                                .unread(),
+                        )?;
+                        w_table.set("pending", world.connecting)?;
+                        w_table.set("retrying", world.retry_pending)?;
                         w_table.set("active", name == &mgr.active_world)?;
                         if let Ok(conn) = world.connection.try_lock() {
                             w_table.set("connected", conn.connected())?;
@@ -759,7 +870,7 @@ mod test_blight {
     use super::Blight;
     use crate::lua::constants::{
         BLIGHT_ON_DIMENSIONS_CHANGE_LISTENER_TABLE, BLIGHT_ON_QUIT_LISTENER_TABLE,
-        COMMAND_BINDING_TABLE, COMPLETION_CALLBACK_TABLE, SHOW_TAGS, STATUS_AREA_HEIGHT,
+        COMMAND_BINDING_TABLE, COMPLETION_CALLBACK_TABLE,
     };
     use crate::{PROJECT_NAME, VERSION};
 
@@ -781,9 +892,6 @@ mod test_blight {
             .unwrap();
         lua.set_named_registry_value(COMMAND_BINDING_TABLE, lua.create_table().unwrap())
             .unwrap();
-        lua.set_named_registry_value(STATUS_AREA_HEIGHT, 1u16)
-            .unwrap();
-        lua.set_named_registry_value(SHOW_TAGS, false).unwrap();
         (lua, reader)
     }
 

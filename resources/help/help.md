@@ -51,10 +51,21 @@ Available topics:
 - tts
 - ttype
 - welcome
+- worlds
 
 Helpfiles can also be viewed [online](https://github.com/Blightmud/Blightmud/tree/master/resources/help)
 
 ## Basic commands
+
+- `/world [-b|-f] <name>` connects or selects a world
+- `/fg <name>` selects an open buffer
+- `/bg` or `/console` displays the client console
+- `/listsockets` lists open buffers and `/listworlds` lists saved definitions
+- `/send -w<name> <text>` sends to a specific world
+- Alt-W jumps to unread activity or the previous buffer
+- `/help worlds` explains connections, switching and Lua context
+- Alt-Left / Alt-Right : Previous/next buffer in opening order
+
 
 - `/connect <host> <port> [<tls> <verify>]`           : Connect to a given mud server
 - `/connect <name>`                                   : Connect to a saved server

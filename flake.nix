@@ -53,10 +53,10 @@
 
           # Blightmud w/ text to speech enabled.
           packages.blightmud-tts =
-            pkgs.rustPlatform.buildRustPackage (withFeatures ["text-to-speech"]);
+            pkgs.rustPlatform.buildRustPackage (withFeatures ["audio" "text-to-speech"]);
           # Blightmud w/o text to speech enabled.
           packages.blightmud =
-            pkgs.rustPlatform.buildRustPackage (withFeatures []);
+            pkgs.rustPlatform.buildRustPackage (withFeatures ["audio"]);
 
           # Nightly Rust dev env
           devShells.nightly = (mkDevShell (pkgs.rust-bin.selectLatestNightlyWith

@@ -1,25 +1,32 @@
 local mod = {}
 
-local commands = {}
-local orig_cmd = nil
-local index = nil
-local command_set = {}
-
-local search_index = nil
-local search_commands = nil
-
-if settings.get("save_history") then
-    commands = json.decode(store.disk_read("__command_history") or "[]")
-    for _, c in ipairs(commands) do
-        command_set[c] = true
+local states = {}
+local force_global = false
+local function key() return force_global and "__global" or (blight.current_world() or "\0console") end
+local function get_state()
+    local name = key()
+    if not states[name] then
+        local saved
+        if settings.get("save_history") then
+            saved = name == "__global" and store.disk_read("__command_history") or store.world_disk_read("__command_history")
+        end
+        local commands = json.decode(saved or "[]")
+        local command_set = {}
+        for _, command in ipairs(commands) do command_set[command] = true end
+        states[name] = {commands = commands, command_set = command_set}
     end
+    return states[name]
 end
+local state = setmetatable({}, {
+    __index = function(_, key) return get_state()[key] end,
+    __newindex = function(_, key, value) get_state()[key] = value end,
+})
 
 local function reset()
-    index = nil
-    orig_cmd = nil
-    search_commands = nil
-    search_index = nil
+    state.index = nil
+    state.orig_cmd = nil
+    state.search_commands = nil
+    state.search_index = nil
 end
 
 local function startsWith(src, pat)
@@ -27,88 +34,88 @@ local function startsWith(src, pat)
 end
 
 local function find_match_up()
-    if not search_commands then
-        local command_subset = { [orig_cmd] = true }
-        search_commands = {}
-        for i, c in ipairs(commands) do
-            if startsWith(c, orig_cmd) then
+    if not state.search_commands then
+        local command_subset = { [state.orig_cmd] = true }
+        state.search_commands = {}
+        for i, c in ipairs(state.commands) do
+            if startsWith(c, state.orig_cmd) then
                 if not command_subset[c] then
-                    table.insert(search_commands, i)
+                    table.insert(state.search_commands, i)
                 end
                 command_subset[c] = true
             end
         end
-        search_index = #search_commands
+        state.search_index = #state.search_commands
     else
-        search_index = math.max(search_index - 1, 1)
+        state.search_index = math.max(state.search_index - 1, 1)
     end
 
-    if search_index > 0 then
-        return search_commands[search_index]
+    if state.search_index > 0 then
+        return state.search_commands[state.search_index]
     else
         return 0
     end
 end
 
 local function find_match_down()
-    if search_index then
-        search_index = search_index + 1
-        if search_index > #search_commands then
+    if state.search_index then
+        state.search_index = state.search_index + 1
+        if state.search_index > #state.search_commands then
             return nil
-        elseif search_commands == nil then
+        elseif state.search_commands == nil then
             return nil
         else
-            return search_commands[search_index]
+            return state.search_commands[state.search_index]
         end
     end
     return nil
 end
 
 function mod.previous_command()
-    if not orig_cmd then
-        orig_cmd = prompt.get()
+    if not state.orig_cmd then
+        state.orig_cmd = prompt.get()
     end
-    if orig_cmd == "" or not settings.get("command_search") then
-        if not index then
-            index = #commands
+    if state.orig_cmd == "" or not settings.get("command_search") then
+        if not state.index then
+            state.index = #state.commands
         else
-            index = math.max(index - 1, 1)
+            state.index = math.max(state.index - 1, 1)
         end
     else
-        index = find_match_up()
+        state.index = find_match_up()
     end
-    if index > 0 then
+    if state.index > 0 then
         if tts.is_available() then
-            tts.speak(commands[index], true)
+            tts.speak(state.commands[state.index], true)
         end
-        prompt.set(commands[index])
+        prompt.set(state.commands[state.index])
     else
         reset()
     end
 end
 
 function mod.next_command()
-    if orig_cmd then
-        if orig_cmd == "" or not settings.get("command_search") then
-            if index then
-                index = index + 1
-                if index > #commands then
-                    index = nil
+    if state.orig_cmd then
+        if state.orig_cmd == "" or not settings.get("command_search") then
+            if state.index then
+                state.index = state.index + 1
+                if state.index > #state.commands then
+                    state.index = nil
                 end
             end
         else
-            index = find_match_down()
+            state.index = find_match_down()
         end
-        if index then
+        if state.index then
             if tts.is_available() then
-                tts.speak(commands[index], true)
+                tts.speak(state.commands[state.index], true)
             end
-            prompt.set(commands[index])
+            prompt.set(state.commands[state.index])
         else
             if tts.is_available() then
-                tts.speak(orig_cmd, true)
+                tts.speak(state.orig_cmd, true)
             end
-            prompt.set(orig_cmd)
+            prompt.set(state.orig_cmd)
             reset()
         end
     end
@@ -116,42 +123,70 @@ end
 
 local function write_to_disk()
     if settings.get("save_history") then
-        store.disk_write("__command_history", json.encode(commands))
+        if force_global then store.disk_write("__command_history", json.encode(state.commands))
+        else store.world_disk_write("__command_history", json.encode(state.commands)) end
     end
 end
 
-blight.on_quit(write_to_disk)
+blight.on_quit(function()
+    for name in pairs(states) do
+        if name == "__global" then force_global = true; write_to_disk(); force_global = false
+        else blight.with_world(name, write_to_disk) end
+    end
+end)
 mud.on_disconnect(write_to_disk)
 script.on_reset(write_to_disk)
 
 local function shift_commands(new_cmd)
-    if command_set[new_cmd] then
-        for i, cmd in ipairs(commands) do
+    if state.command_set[new_cmd] then
+        for i, cmd in ipairs(state.commands) do
             if cmd == new_cmd then
-                table.remove(commands, i)
+                table.remove(state.commands, i)
             end
         end
     end
-    table.insert(commands, new_cmd)
+    table.insert(state.commands, new_cmd)
 end
 
 mud.add_input_listener(function(line)
     reset()
     if line:source() == "user" then
         local str = line:line()
-        if str ~= commands[#commands] and #str > 0 then
+        if str ~= state.commands[#state.commands] and #str > 0 then
             if settings.get("smart_history") then
                 shift_commands(str)
             else
-                table.insert(commands, str)
+                table.insert(state.commands, str)
             end
-            command_set[str] = true
+            state.command_set[str] = true
         end
-        if #commands > 100 then
-            table.remove(commands, 1)
+        if #state.commands > 100 then
+            table.remove(state.commands, 1)
         end
+    end
+    write_to_disk()
+    if line:source() == "user" then
+        local submitted = line:line()
+        force_global = true
+        if #submitted > 0 and submitted ~= state.commands[#state.commands] then
+            table.insert(state.commands, submitted)
+            if #state.commands > 100 then table.remove(state.commands, 1) end
+            state.command_set[submitted] = true
+        end
+        write_to_disk()
+        force_global = false
     end
     return line
 end)
 
+for _, direction in ipairs({"previous", "next"}) do
+    mod[direction .. "_global_command"] = function()
+        force_global = true
+        local ok, result = pcall(mod[direction .. "_command"])
+        force_global = false
+        if not ok then error(result) end
+        return result
+    end
+end
+function mod.clear_world(world) states[world] = nil end
 return mod

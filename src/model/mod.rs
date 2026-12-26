@@ -1,5 +1,5 @@
 mod completions;
-mod connection;
+pub(crate) mod connection;
 mod line;
 mod prompt_mask;
 mod regex;

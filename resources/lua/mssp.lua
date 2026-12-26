@@ -4,14 +4,15 @@ local MSSP_VAL = 2
 local MSSP_CACHE_KEY = "__mssp_recv_key"
 
 local mod = {}
-local mssp_values = json.decode(store.session_read(MSSP_CACHE_KEY) or "{}")
+local values = {}
+local function key() return blight.current_world() or "\0console" end
 
 local function Info(msg)
     print("[MSSP]: " .. msg)
 end
 
 local function print_info()
-    for k, v in pairs(mssp_values) do
+    for k, v in pairs(values[key()] or {}) do
         Info(k .. " = " .. v)
     end
 end
@@ -79,14 +80,15 @@ end)
 
 core.subneg_recv(function(proto, recv)
     if proto == MSSP_PROTO then
-        mssp_values = decode(recv)
-        store.session_write(MSSP_CACHE_KEY, json.encode(mssp_values))
+        values[key()] = decode(recv)
+        store.world_write(MSSP_CACHE_KEY, json.encode(values[key()]))
     end
 end)
 
 mod.get = function()
-    return mssp_values
+    return values[key()] or {}
 end
 mod.print = print_info
 
+mud.on_disconnect(function() values[key()] = nil end)
 return mod

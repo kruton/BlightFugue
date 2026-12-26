@@ -1,54 +1,32 @@
 # Config scripts
 
-Any `.lua` file placed in `$CONFIGDIR` will automatically load on program start. You can use this to automatically load the
-right script depending on what mud you connect to or anything else you find useful.
+Lua files in `$CONFIGDIR` load at startup as global configuration. Use them for shared aliases, key bindings, plugins, and UI templates.
 
-Example config:
+Associate a separate script with each saved server rather than resetting all scripts when a connection closes:
+
 ```lua
-local self = {
-	host = store.session_read("cur_host"),
-	port = tonumber(store.session_read("cur_port") or "0"),
-}
-
-local function reload_scripts()
-	blight.status_height(1)
-	blight.status_line(0, "")
-	script.reset()
-	script.load("$CONFIGDIR/config.lua")
-end
-
-local function disconnect()
-	self.host = nil
-	self.port = nil
-	store.session_write("cur_host", tostring(nil))
-	store.session_write("cur_port", tostring(nil))
-	reload_scripts()
-end
-
-local function on_connect(host, port)
-	store.session_write("cur_host", host)
-	store.session_write("cur_port", tostring(port))
-
-	if host == "the-best-mud.org" then
-		script.load("~/scripts/the-best-mud/main.lua")
-	elseif host == "spacemud.net" then
-		script.load("~/scripts/spacemud/main.lua")
-	elseif host == "fantasymud.ly" then
-		script.load("~/scripts/fantasymud/main.lua")
-	end 
-end
-
-alias.add("^reload$", reload_scripts)
-
-mud.on_connect(function (host, port)
-	on_connect(host, port)
-end)
-
-mud.on_disconnect(function ()
-	disconnect()
-end)
-
-if self.host and self.port then
-	on_connect(self.host, self.port)
-end
+-- Create the definition once with /add_server, then configure it:
+servers.set_options("example", {
+    script = "~/scripts/example/main.lua",
+    reconnect = false,
+    settings = {save_history = true},
+})
 ```
+
+The associated file loads once when its buffer opens, before connecting. Its registrations belong to that world. For example, `~/scripts/example/main.lua` can contain:
+
+```lua
+local target = nil
+alias.add("^target (.+)$", function(matches)
+    target = matches[2]
+    store.world_write("target", target)
+end)
+trigger.add("^You are ready.$", {}, function()
+    if target then mud.send("attack " .. target) end
+end)
+blight.bind("f2", function() mud.send("look") end)
+```
+
+These callbacks keep their world's context when another buffer is displayed. Timers and tasks survive disconnects. `script.reload_world("example")` clears and reloads only that world's registrations. `script.reset()` reloads all configuration and open associated scripts; it preserves connections and scrollback.
+
+See `/help worlds` for ownership options, per-world storage, and notification policies.

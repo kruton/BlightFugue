@@ -71,6 +71,14 @@ pub trait UserInterface {
     ) -> Result<Vec<Option<String>>>;
     fn set_top_line(&mut self, info: Option<String>) -> Result<()>;
     /// Mutate fields on an existing top row.
+    fn set_world_indicator(&mut self, text: String) -> Result<()> {
+        let _ = text;
+        Ok(())
+    }
+    fn replace_top_area(&mut self, area: super::top_area::TopArea) -> Result<()> {
+        let _ = area;
+        Ok(())
+    }
     fn set_top_row(&mut self, selector: TopRowSelector, opts: TopRowOpts) -> Result<()>;
     /// Reset a built-in top row's body to its dynamic default.
     fn reset_top_row(&mut self, selector: TopRowSelector) -> Result<()>;

@@ -1,5 +1,4 @@
 use std::env;
-use std::sync::mpsc::Sender;
 
 use libmudtelnet::bytes::Bytes;
 use log::debug;
@@ -10,22 +9,21 @@ use crate::io::{exec, exec_args};
 
 use super::{
     constants::{
-        PROTO_CALLBACK_WORLD, PROTO_DISABLED_LISTENERS_TABLE, PROTO_ENABLED_LISTENERS_TABLE,
-        PROTO_SUBNEG_LISTENERS_TABLE,
+        PROTO_DISABLED_LISTENERS_TABLE, PROTO_ENABLED_LISTENERS_TABLE, PROTO_SUBNEG_LISTENERS_TABLE,
     },
     exec_response::ExecResponse,
 };
 
 #[derive(Debug, Clone)]
 pub struct Core {
-    main_writer: Sender<Event>,
+    main_writer: super::backend::ContextSender,
     next_id: u32,
 }
 
 impl Core {
-    pub fn new(writer: Sender<Event>) -> Self {
+    pub fn new(writer: impl Into<super::backend::ContextSender>) -> Self {
         Self {
-            main_writer: writer,
+            main_writer: writer.into(),
             next_id: 0,
         }
     }
@@ -83,7 +81,7 @@ impl UserData for Core {
                 .map(|pair| pair.1)
                 .collect::<Bytes>();
             debug!("lua subneg: {}", String::from_utf8_lossy(&data).to_mut());
-            let world: Option<String> = ctx.named_registry_value(PROTO_CALLBACK_WORLD)?;
+            let world = this.main_writer.origin();
             this.main_writer
                 .send(Event::ProtoSubnegSend(world, proto, data))
                 .unwrap();

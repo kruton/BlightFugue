@@ -4,7 +4,7 @@ use log::debug;
 use std::{
     net::Shutdown,
     net::TcpStream,
-    sync::{atomic::AtomicU16, atomic::Ordering},
+    sync::{atomic::AtomicU64, atomic::Ordering},
 };
 
 use crate::net::tls::CertificateValidation;
@@ -16,7 +16,8 @@ use crate::net::util::open_tcp_stream_with_progress;
 /// stores connection metadata and provides connection/disconnection logic.
 /// The actual I/O is handled by the NetworkEventLoop.
 pub struct MudConnection {
-    pub id: u16,
+    pub id: u64,
+    pub keepalive: Option<bool>,
     /// The raw TCP stream, stored here until taken by the event loop
     stream: Option<TcpStream>,
     pub host: String,
@@ -29,10 +30,10 @@ pub struct MudConnection {
 }
 
 lazy_static! {
-    static ref CONNECTION_ID: AtomicU16 = AtomicU16::new(0);
+    static ref CONNECTION_ID: AtomicU64 = AtomicU64::new(0);
 }
 
-fn connection_id() -> u16 {
+fn connection_id() -> u64 {
     CONNECTION_ID.fetch_add(1, Ordering::Relaxed)
 }
 
@@ -40,6 +41,7 @@ impl MudConnection {
     pub fn new() -> Self {
         Self {
             id: connection_id(),
+            keepalive: None,
             stream: None,
             host: "0.0.0.0".to_string(),
             port: 4000,
@@ -60,7 +62,7 @@ impl MudConnection {
         port: u16,
         tls: bool,
         tls_validation: CertificateValidation,
-        progress: impl FnMut(String) -> Result<()>,
+        mut progress: impl FnMut(String) -> Result<()>,
     ) -> Result<()> {
         self.host = host.to_string();
         self.port = port;
@@ -73,7 +75,11 @@ impl MudConnection {
             host, port, tls, tls_validation
         );
 
-        let stream = open_tcp_stream_with_progress(&self.host, self.port, progress)?;
+        let stream = if let Some(keepalive) = self.keepalive {
+            crate::net::util::stream_with_progress(&self.host, self.port, keepalive, &mut progress)?
+        } else {
+            open_tcp_stream_with_progress(&self.host, self.port, progress)?
+        };
         self.stream = Some(stream);
         Ok(())
     }

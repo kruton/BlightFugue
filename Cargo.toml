@@ -16,7 +16,7 @@ doctest = false
 crate-type = ["rlib"]
 
 [features]
-default = ["spellcheck", "audio"]
+default = ["spellcheck"]
 text-to-speech = ["tts"]
 spellcheck = ["hunspell-rs", "hunspell-sys"]
 audio = ["rodio"]
@@ -81,7 +81,7 @@ assets = [
 package = "blightmud"
 
 [package.metadata.rpm.cargo]
-buildflags = ["--release"]
+buildflags = ["--release", "--features", "audio"]
 
 [package.metadata.rpm.targets]
 blightmud = { path = "/usr/bin/blightmud" }

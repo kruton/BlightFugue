@@ -46,7 +46,7 @@ jobs:
       - name: Test feature combinations
         if: ${{ matrix.os == 'ubuntu-latest' }}
         run: |
-          cargo test --locked --no-default-features --features spellcheck
+          cargo test --locked --features audio
           cargo test --locked --no-default-features
           cargo test --locked
       - name: Test (all features)

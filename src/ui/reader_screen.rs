@@ -47,9 +47,12 @@ impl ReaderScreen {
     }
 
     #[inline]
-    fn print(&mut self, line: &str, new_line: bool) {
-        self.history.append_str(line);
+    fn print(&mut self, entry: Line, new_line: bool) {
+        let line = entry.line().to_string();
+        self.history.append_line(entry);
         if !self.scroll_data.active {
+            self.history
+                .mark_read(self.history.len().saturating_sub(1), 1);
             write!(
                 self.screen,
                 "{}{}{}{}",
@@ -143,6 +146,7 @@ impl ReaderScreen {
     fn draw_scroll(&mut self) -> Result<()> {
         for i in 0..self.height - 1 {
             let index = self.scroll_data.pos + i as usize;
+            self.history.mark_read(index, 1);
             write!(
                 self.screen,
                 "{}{}{}{}",
@@ -189,6 +193,14 @@ impl UserInterface for ReaderScreen {
     }
 
     fn print_output(&mut self, line: &Line) {
+        if !self.scroll_data.active && !line.flags.gag {
+            self.history
+                .activity
+                .lock()
+                .unwrap()
+                .pending
+                .remove(&line.id);
+        }
         // Handle screen clear request from server
         if line.flags.screen_clear {
             self.clear_output_area().ok();
@@ -200,13 +212,15 @@ impl UserInterface for ReaderScreen {
         }
         if let Some(print_line) = line.print_line() {
             if !line.is_utf8() || print_line.trim().is_empty() {
-                self.print(print_line, !line.flags.separate_receives);
+                self.print(line.clone(), !line.flags.separate_receives);
             } else {
                 let mut new_line = !line.flags.separate_receives;
                 let mut count = 0;
                 let cur_line = self.history.len();
                 for l in wrap_line(print_line, self.width as usize, 0) {
-                    self.print(l, new_line);
+                    let mut entry = line.clone();
+                    entry.set_content(l);
+                    self.print(entry, new_line);
                     new_line = true;
                     count += 1;
                 }
@@ -283,6 +297,7 @@ impl UserInterface for ReaderScreen {
             let output_start_index = output_start_index as usize;
             for i in 0..output_range {
                 let index = output_start_index + i as usize;
+                self.history.mark_read(index, 1);
                 write!(
                     self.screen,
                     "{}{}{}{}",
@@ -497,10 +512,23 @@ impl UserInterface for ReaderScreen {
         Ok((self.screen, self.history))
     }
 
-    fn swap_history(&mut self, new: super::history::History) -> Result<super::history::History> {
-        self.scroll_data = ScrollData::new();
+    fn swap_history(
+        &mut self,
+        mut new: super::history::History,
+    ) -> Result<super::history::History> {
+        new.show_eviction_notice();
+        self.history.saved_scroll = Some(self.scroll_data.clone());
+        self.scroll_data = new.saved_scroll.take().unwrap_or_else(ScrollData::new);
+        if let Some(index) = new.first_unread() {
+            self.scroll_data.active = true;
+            self.scroll_data.pos = index;
+        }
         let old = std::mem::replace(&mut self.history, new);
-        self.setup()?;
+        if self.scroll_data.active {
+            self.draw_scroll()?;
+        } else {
+            self.setup()?;
+        }
         Ok(old)
     }
 

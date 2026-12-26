@@ -56,6 +56,7 @@ pub fn migrate_v2_settings_and_servers(main_writer: Sender<Event>) {
     impl From<V2Connection> for Connection {
         fn from(v2: V2Connection) -> Connection {
             Connection {
+                options: Default::default(),
                 host: v2.host,
                 port: v2.port,
                 tls: v2.tls.unwrap_or_default(),

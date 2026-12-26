@@ -162,8 +162,8 @@ end
 
 local function print_connect_usage()
     info(
-        "USAGE: /connect <host> <port> [<tls> <verify>]",
-        "USAGE: /connect <server>",
+        "USAGE: /connect [-b|-f] <host> <port> [<tls> <verify>]",
+        "USAGE: /connect [-b|-f] <server>",
         "EXAMPLE: /connect examplemud.org 4000",
         "EXAMPLE: /connect example-tls-mud.org 4000 tls",
         "EXAMPLE: /connect bad-cert-tls-mud.org 4000 tls no-verify",
@@ -172,33 +172,34 @@ local function print_connect_usage()
 end
 
 -- Connection
-alias.add("^/connect.*$", function(m)
-    local args = get_args(m[1])
-    if #args == 2 then
-        local result, server = pcall(servers.get, args[2])
-        if result then
-            mud.connect(server.host, server.port, server.tls, server.verify_cert, args[2])
-        else
-            error(server)
-        end
-    elseif #args == 3 then
-        mud.connect(args[2], args[3])
-    elseif #args == 4 then
-        local tls = is_truth_string("tls", args[4], print_connect_usage)
-        if tls ~= nil then
-            mud.connect(args[2], args[3], tls, true)
-        end
-    elseif #args == 5 then
-        local tls = is_truth_string("tls", args[4], print_connect_usage)
-        local verify = is_truth_string("verify", args[5], print_connect_usage)
-        if tls ~= nil and verify ~= nil then
-            mud.connect(args[2], args[3], tls, verify)
-        end
-    else
-        print_connect_usage()
+local function connect(args)
+    local background
+    if args[2] == "-b" or args[2] == "-f" then
+        background = table.remove(args, 2) == "-b"
     end
-end)
-alias.add("^(:?/disconnect|/dc).*$", function(m)
+    if #args == 2 then
+        local open = args[1] == "/world" and servers.open_world or servers.connect
+        local ok, err = pcall(open, args[2], background)
+        if not ok then error(err) end
+        return
+    end
+    local port = tonumber(args[3])
+    if #args > 5 or not port or port % 1 ~= 0 or port < 1 or port > 65535 then
+        return print_connect_usage()
+    end
+    local tls, verify = false, true
+    if args[4] then
+        tls = is_truth_string("tls", args[4], print_connect_usage)
+        if tls == nil then return end
+    end
+    if args[5] then
+        verify = is_truth_string("verify", args[5], print_connect_usage)
+        if verify == nil then return end
+    end
+    mud.connect(args[2], port, tls, verify, nil, {background = background})
+end
+
+alias.add("^(?:/disconnect|/dc)(?:\\s.*)?$", function(m)
     local args = get_args(m[1])
     if #args >= 2 then
         mud.disconnect(args[2], true)
@@ -206,7 +207,7 @@ alias.add("^(:?/disconnect|/dc).*$", function(m)
         mud.disconnect(nil, true)
     end
 end)
-alias.add("^(:?/reconnect|/rc).*$", function(m)
+alias.add("^(?:/reconnect|/rc)(?:\\s.*)?$", function(m)
     local args = get_args(m[1])
     if #args >= 2 then
         mud.reconnect(args[2])
@@ -215,23 +216,50 @@ alias.add("^(:?/reconnect|/rc).*$", function(m)
     end
 end)
 
--- World switching
-alias.add("^(?:/world|/switch).*$", function(m)
+local function list_sockets()
+    local worlds = blight.worlds()
+    if #worlds == 0 then info("No open worlds") end
+    for _, w in ipairs(worlds) do
+        local status = w.pending and "connecting" or w.retrying and "retrying"
+            or w.connected and "connected" or "disconnected"
+        info(string.format("%s %d %s  %s  %d unread  %s:%d",
+            w.active and "*" or " ", w.id, w.name, status, w.unread, w.host or "", w.port or 0))
+    end
+end
+
+alias.add("^/listsockets$", list_sockets)
+alias.add("^(?:/world|/connect)(?:\\s.*)?$", function(m)
     local args = get_args(m[1])
-    if #args >= 2 then
-        blight.switch_world(args[2])
-    else
-        info("USAGE: /world <name>  (or /switch <name>)")
-        local worlds = blight.worlds()
-        info("Worlds:")
-        for _, w in ipairs(worlds) do
-            local status = w.connected and "connected" or "disconnected"
-            local active = w.active and " (active)" or ""
-            local host = w.host or ""
-            local port = w.port or 0
-            local addr = (host ~= "" and port ~= 0) and string.format(" [%s:%s]", host, port) or ""
-            info(string.format("  - %s: %s%s%s", w.name, status, addr, active))
+    if args[1] == "/world" and #args == 1 then return list_sockets() end
+    connect(args)
+end)
+
+alias.add("^(?:/fg|/switch)(?:\\s.*)?$", function(m)
+    local args = get_args(m[1])
+    if #args == 1 then return list_sockets() end
+    if #args ~= 2 then return error("USAGE: /fg <world> | -< | -> | -n") end
+    if args[2] == "-<" then return blight.previous_world() end
+    if args[2] == "->" then return blight.next_world() end
+    if args[2] == "-n" then return blight.show_console() end
+    blight.switch_world(args[2])
+end)
+
+alias.add("^/send(?:\\s.*)?$", function(m)
+    local text = m[1]:match("^/send%s+(.+)$")
+    if not text then return error("USAGE: /send [-w<world> | -W] <text>") end
+    local target, message = text:match("^%-w%s*(%S+)%s+(.+)$")
+    if target then
+        if not mud.is_connected(target) then return error("Not connected: " .. target) end
+        mud.send_to(target, message)
+    elseif text:match("^%-W%s+%S") then
+        message = text:match("^%-W%s+(.+)$")
+        for _, w in ipairs(blight.worlds()) do
+            if w.connected then mud.send_to(w.name, message) end
         end
+    elseif text:match("^%-[wW]") then
+        error("USAGE: /send [-w<world> | -W] <text>")
+    else
+        mud.send(text)
     end
 end)
 
@@ -261,7 +289,7 @@ alias.add("^/load.*$", function(m)
 end)
 
 -- Server handling
-alias.add("^(?:/list_servers|/ls)$", function()
+alias.add("^(?:/list_servers|/listworlds|/ls)$", function()
     local stored = servers.get_all()
     table.sort(stored, function(a, b)
         return a.name < b.name
@@ -296,7 +324,7 @@ local function print_add_server_usage()
     info("EXAMPLE: /add_server example bad-cert-ssl-mud.com 4000 tls no-verify")
 end
 
-alias.add("^/add_server.*$", function(m)
+alias.add("^(?:/add_server|/addworld)(?:\\s.*)?$", function(m)
     local args = get_args(m[1])
     if #args > 3 then
         local name = args[2]
@@ -327,7 +355,7 @@ alias.add("^/add_server.*$", function(m)
         print_add_server_usage()
     end
 end)
-alias.add("^/remove_server.*$", function(m)
+alias.add("^(?:/remove_server|/unworld)(?:\\s.*)?$", function(m)
     local args = get_args(m[1])
     if #args > 1 then
         local name = args[2]
@@ -361,3 +389,5 @@ alias.add("^(?:/search|/s ).*$", function(m)
         search.search(args[2])
     end
 end)
+
+alias.add("^(?:/console|/bg)$", blight.show_console)

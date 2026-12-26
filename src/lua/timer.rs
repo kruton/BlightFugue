@@ -82,7 +82,11 @@ impl UserData for Timer {
             let backend: Backend = ctx.named_registry_value(BACKEND)?;
             let timer_table: mlua::Table = ctx.named_registry_value(TIMED_CALLBACK_TABLE)?;
             timer_table.raw_set(timer_idx, mlua::Nil)?;
-            backend.writer.send(Event::RemoveTimer(timer_idx)).unwrap();
+            backend
+                .writer
+                .raw
+                .send(Event::RemoveTimer(timer_idx))
+                .unwrap();
             Ok(())
         });
         methods.add_function("on_tick", |ctx, func: mlua::Function| {

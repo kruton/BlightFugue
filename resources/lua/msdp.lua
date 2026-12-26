@@ -101,13 +101,34 @@ local function decode(data)
 end
 
 function msdp()
-    local self = {
-        enabled = store.session_read("__msdp_enabled") == "true" or false,
-        content = json.decode(store.session_read("__msdp_content") or "{}"),
-        ready_listeners = {},
-        update_listeners = {},
-    }
+    local states = {}
+    local function current_state()
+        local world = blight.current_world() or "\0console"
+        if not states[world] then
+            states[world] = {
+                enabled = store.world_read("__msdp_enabled") == "true",
+                content = json.decode(store.world_read("__msdp_content") or "{}"),
+                ready_listeners = {}, update_listeners = {},
+            }
+        end
+        return states[world]
+    end
+    local self = setmetatable({}, {
+        __index = function(_, key) return current_state()[key] end,
+        __newindex = function(_, key, value) current_state()[key] = value end,
+    })
 
+    local function listeners(field, key)
+        local local_values = self[field]
+        local global_values = states["\0console"] and states["\0console"][field] or {}
+        if key then local_values = local_values[key] or {}; global_values = global_values[key] or {} end
+        local result = {}
+        for _, callback in ipairs(local_values) do result[#result + 1] = callback end
+        if (blight.current_world() or '\0console') ~= '\0console' then
+            for _, callback in ipairs(global_values) do result[#result + 1] = callback end
+        end
+        return result
+    end
     local function string_to_bytes(str)
         local values = {}
         for i, v in utf8.codes(str) do
@@ -143,10 +164,10 @@ function msdp()
             for k, v in pairs(content) do
                 self.content[k] = v
             end
-            store.session_write("__msdp_content", json.encode(self.content))
+            store.world_write("__msdp_content", json.encode(self.content))
         else
             self.content = {}
-            store.session_write("__msdp_content", json.encode(self.content))
+            store.world_write("__msdp_content", json.encode(self.content))
         end
     end
 
@@ -162,7 +183,7 @@ function msdp()
         if not self.update_listeners[value] then
             self.update_listeners[value] = {}
         end
-        table.insert(self.update_listeners[value], cb)
+        table.insert(self.update_listeners[value], _scope.wrap(cb))
         if self.content[value] ~= nil then
             cb(self.content[value])
         end
@@ -223,7 +244,7 @@ function msdp()
     end
 
     local on_ready = function(cb)
-        table.insert(self.ready_listeners, cb)
+        table.insert(self.ready_listeners, _scope.wrap(cb))
         if self.enabled then
             cb()
         end
@@ -232,7 +253,7 @@ function msdp()
     local _on_enable = function()
         mud.add_tag("MSDP")
         self.enabled = true
-        store.session_write("__msdp_enabled", tostring(true))
+        store.world_write("__msdp_enabled", tostring(true))
         store_content(nil)
         for _, list_name in ipairs({
             "REPORTABLE_VARIABLES",
@@ -244,7 +265,7 @@ function msdp()
                 list_name,
             })
         end
-        for _, cb in ipairs(self.ready_listeners) do
+        for _, cb in ipairs(listeners('ready_listeners')) do
             cb()
         end
     end
@@ -252,25 +273,28 @@ function msdp()
     local _on_disable = function()
         mud.remove_tag("MSDP")
         self.enabled = false
-        store.session_write("__msdp_enabled", tostring(false))
+        store.world_write("__msdp_enabled", tostring(false))
     end
 
     local _subneg_recv = function(data)
         local recv = decode(data)
         store_content(recv)
         for var, val in pairs(recv) do
-            if self.update_listeners[var] ~= nil then
-                for _, cb in ipairs(self.update_listeners[var]) do
-                    cb(val)
-                end
-            end
+            for _, cb in ipairs(listeners('update_listeners', var)) do cb(val) end
         end
     end
 
     local _reset = function()
         self.enabled = false
-        store.session_write("__msdp_enabled", tostring(false))
+        store.world_write("__msdp_enabled", tostring(false))
         store_content(nil)
+    end
+
+    local function cleanup_world(world)
+        local state = states[world]
+        if state then
+            state.ready_listeners = {}; state.update_listeners = {}
+        end
     end
 
     return {
@@ -278,6 +302,7 @@ function msdp()
         _on_disable = _on_disable,
         _subneg_recv = _subneg_recv,
         _reset = _reset,
+        _cleanup_world = cleanup_world,
         get = get,
         set = set,
         report = report,

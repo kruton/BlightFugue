@@ -4,7 +4,7 @@ This module allows you to persist frequently used servers in Blightmud.
 
 ##
 
-***servers.add(name, host, port[, tls, verify])***
+***servers.add(name, host, port[, tls, verify, options])***
 Saves a server to disk. If a server with the provided name already exists
 the call will error. You can catch the error using `pcall()`
 
@@ -48,3 +48,12 @@ Server = {
     verify_cert=true
 }
 ```
+
+***servers.set_options(name, options)***
+Replaces optional script, settings, reconnect, codec, protocols, and notifications for this saved definition. Existing saved records remain compatible. Changes apply when opening a buffer or starting a new connection. See `/help worlds` for the options table.
+
+***servers.connect(name[, background])***
+Opens a saved definition with its configured options. `/connect <name>` uses this operation. `servers.get(name).options` returns its options.
+
+***servers.open_world(name[, background])***
+Reuses an open buffer by name or ID, falling back to the saved definition. Both functions accept `true` to stay in the background and `false` to select the destination. By default they follow the calling world's foreground or background state.

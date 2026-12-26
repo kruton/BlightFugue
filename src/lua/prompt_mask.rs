@@ -3,7 +3,7 @@ use std::ops::Not;
 
 use super::{
     backend::Backend,
-    constants::{BACKEND, PROMPT_CONTENT, PROMPT_MASK_CONTENT},
+    constants::{BACKEND, PROMPT_MASK_CONTENT},
 };
 use crate::event::Event;
 use crate::model;
@@ -16,7 +16,7 @@ impl UserData for PromptMask {
         methods.add_function(
             "set",
             |ctx, (data, mask): (LuaString, Table)| -> LuaResult<bool> {
-                let prompt_data: String = ctx.named_registry_value(PROMPT_CONTENT).unwrap();
+                let prompt_data = super::prompt::prompt_content(ctx)?;
                 let mask_data = data.to_str().unwrap();
                 if *prompt_data != *mask_data {
                     return Ok(false);
@@ -44,6 +44,11 @@ impl UserData for PromptMask {
             Ok(())
         });
         methods.add_function("get", |ctx, ()| -> LuaResult<Table> {
+            if let Some(mask) =
+                super::prompt::background_draft(ctx, |draft| draft.get_mask().clone())?
+            {
+                return mask.to_table(ctx);
+            }
             ctx.named_registry_value(PROMPT_MASK_CONTENT)
         });
     }
@@ -63,7 +68,9 @@ mod test_prompt_mask {
     fn get_lua_state(prompt_content: &str) -> (Lua, Receiver<Event>) {
         let lua = Lua::new();
         let (writer, reader): (Sender<Event>, Receiver<Event>) = channel();
-        let backend = Backend { writer };
+        let backend = Backend {
+            writer: writer.into(),
+        };
         let prompt_mask = PromptMask {};
         lua.globals().set("prompt_mask", prompt_mask).unwrap();
         lua.set_named_registry_value(PROMPT_CONTENT, prompt_content)

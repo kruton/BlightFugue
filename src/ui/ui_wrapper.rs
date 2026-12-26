@@ -10,7 +10,7 @@ use crate::{
     tts::TTSController,
 };
 
-use super::{history::History, HeadlessScreen, ReaderScreen, SplitScreen, UserInterface};
+use super::{HeadlessScreen, History, ReaderScreen, SplitScreen, UserInterface};
 use anyhow::Result;
 use termion::{input::MouseTerminal, raw::IntoRawMode, screen::IntoAlternateScreen};
 
@@ -36,12 +36,20 @@ impl UiWrapper {
         let screen: Box<dyn UserInterface> = if reader_mode {
             Box::new(ReaderScreen::new(
                 create_screen_writer(false)?,
-                History::new(),
+                session
+                    .active_world_tab_set()
+                    .lock()
+                    .unwrap()
+                    .take_active_history(),
             )?)
         } else {
             Box::new(SplitScreen::new(
                 create_screen_writer(settings.get(MOUSE_ENABLED)?)?,
-                History::new(),
+                session
+                    .active_world_tab_set()
+                    .lock()
+                    .unwrap()
+                    .take_active_history(),
             )?)
         };
         let tts_ctrl = session.tts_ctrl.clone();
@@ -69,7 +77,13 @@ impl UiWrapper {
 
     pub fn headless(session: &Session) -> Result<Self> {
         Ok(Self {
-            screen: Box::new(HeadlessScreen {}),
+            screen: Box::new(HeadlessScreen::new(
+                session
+                    .active_world_tab_set()
+                    .lock()
+                    .unwrap()
+                    .take_active_history(),
+            )),
             tts_ctrl: session.tts_ctrl.clone(),
         })
     }
@@ -196,6 +210,13 @@ impl UserInterface for UiWrapper {
 
     fn set_top_line(&mut self, info: Option<String>) -> Result<()> {
         self.screen.set_top_line(info)
+    }
+
+    fn set_world_indicator(&mut self, text: String) -> Result<()> {
+        self.screen.set_world_indicator(text)
+    }
+    fn replace_top_area(&mut self, area: super::top_area::TopArea) -> Result<()> {
+        self.screen.replace_top_area(area)
     }
 
     fn set_top_row(
