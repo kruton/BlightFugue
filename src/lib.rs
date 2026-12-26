@@ -523,6 +523,7 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
                         lua.set_reader_mode(value);
                     }
                     screen = Box::new(UiWrapper::new_from(screen, &session, value)?);
+                    last_activity.clear();
                 }
                 HIDE_TOPBAR
                 | SCROLL_SPLIT

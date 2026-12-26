@@ -98,12 +98,63 @@ def exercise(first, second):
             wait_for(f"[{a} connected]")
             tmux("send-keys", "/listsockets", "Enter")
             wait_for("unread")
+            tmux("send-keys", "M-Right")
+            wait_for(f"[{b} connected]")
+            exercise_reader(a, b, first_peer, peer)
             tmux("send-keys", "/lua script.reset()", "Enter")
             wait_for("Done")
             tmux("send-keys", f"/fg {b}", "Enter")
             wait_for(f"[{b} connected]")
             tmux("send-keys", "/probe", "Enter")
             wait_for(f"loaded twice in {b}")
+
+
+def exercise_reader(a, b, first, second):
+    settings = Path(".run/config/settings.ron")
+    saved = settings.read_bytes() if settings.exists() else None
+    try:
+        tmux("send-keys", "/set reader_mode on", "Enter")
+        wait_for("reader_mode => on")
+        second.sendall(b"reader-second-live\r\n")
+        wait_for("reader-second-live")
+        tmux("send-keys", "look north")
+        wait_for("look north", input_line=True)
+        tmux("send-keys", "Left", "Left")
+        first.sendall(b"reader-first-unread\r\n")
+        expect_silence(first, second)
+        assert "reader-first-unread" not in tmux("capture-pane", "-p")
+        tmux("send-keys", "M-w")
+        wait_for(f"[World: {a}]")
+        wait_for("reader-first-unread")
+        tmux("send-keys", "say hello")
+        wait_for("say hello", input_line=True)
+        tmux("send-keys", "M-Right")
+        wait_for(f"[World: {b}]")
+        wait_for("look north", input_line=True)
+        second.sendall(b"reader-still-live\r\n")
+        wait_for("reader-still-live")
+        assert tmux("display-message", "-p", "#{cursor_x}").strip() == "8"
+        expect_silence(first, second)
+        tmux("send-keys", "Enter")
+        expect_command(second, "look north")
+        tmux("send-keys", "M-Left")
+        wait_for("say hello", input_line=True)
+        tmux("resize-window", "-x", "120", "-y", "36")
+        wait_for("say hello", input_line=True)
+        transcript = tmux("capture-pane", "-p")
+        for line in ("reader-first-unread", "reader-second-live", "reader-still-live"):
+            assert transcript.count(line) == 1, transcript
+        tmux("send-keys", "Enter")
+        expect_command(first, "say hello")
+        tmux("send-keys", "/set reader_mode off", "Enter")
+        wait_for(f"[{a} connected]")
+        wait_for("reader-first-unread")
+        assert "reader-second-live" not in tmux("capture-pane", "-p")
+    finally:
+        if saved is None:
+            settings.unlink(missing_ok=True)
+        else:
+            settings.write_bytes(saved)
 
 
 if __name__ == "__main__":

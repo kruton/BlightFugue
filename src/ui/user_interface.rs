@@ -96,6 +96,17 @@ pub trait UserInterface {
     ///
     /// Returns the History that was previously installed.
     fn swap_history(&mut self, new: History) -> Result<History>;
+    fn restore_world(
+        &mut self,
+        _name: &str,
+        history: History,
+        prompt: &Line,
+        _unread_prompt: bool,
+    ) -> Result<()> {
+        self.print_prompt(prompt);
+        self.swap_history(history)?;
+        Ok(())
+    }
     /// Update the tab indicator with a fresh snapshot of all tabs.
     ///
     /// Called by the event handler whenever a tab is created, switched,

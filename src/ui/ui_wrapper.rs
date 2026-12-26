@@ -57,6 +57,38 @@ impl UiWrapper {
         Ok(Self { screen, tts_ctrl })
     }
 
+    pub(crate) fn apply_world_display(
+        screen: &mut dyn UserInterface,
+        session: &Session,
+    ) -> Result<crate::model::Line> {
+        let worlds = session.world_manager.lock().unwrap();
+        let world = worlds.get_active_world();
+        let connection = world.connection.lock().unwrap();
+        let host = connection.host.clone();
+        let port = connection.port;
+        drop(connection);
+        let tabs = world.tab_set.lock().unwrap().list();
+        let display = world.display.clone();
+        let status = world.status_lines.clone();
+        let top = world.top_area.clone();
+        let tags = world.tags.clone();
+        let prompt = world.prompt.clone();
+        drop(worlds);
+        screen.set_status_area_height(display.status_height)?;
+        screen.swap_status_lines(status)?;
+        screen.replace_top_area(top)?;
+        screen.set_show_tags(display.show_tags)?;
+        screen.set_tag_mask(display.tag_mask);
+        screen.set_history_capacity(display.history_capacity);
+        screen.clear_tags()?;
+        for tag in &tags {
+            screen.add_tag(tag)?;
+        }
+        screen.set_host(&host, port)?;
+        screen.set_tab_indicator(tabs)?;
+        Ok(prompt)
+    }
+
     pub fn new_from(
         screen: Box<dyn UserInterface>,
         session: &Session,
@@ -69,6 +101,12 @@ impl UiWrapper {
             Box::new(SplitScreen::new(writer, history)?)
         };
         screen.setup()?;
+        let prompt = Self::apply_world_display(screen.as_mut(), session)?;
+        if !reader_mode {
+            screen.print_prompt(&prompt);
+        }
+        let buffer = session.command_buffer.lock().unwrap();
+        screen.print_prompt_input(&buffer.get_masked_buffer(), buffer.get_pos());
         Ok(Self {
             screen,
             tts_ctrl: session.tts_ctrl.clone(),
@@ -253,6 +291,20 @@ impl UserInterface for UiWrapper {
 
     fn destroy(self: Box<Self>) -> Result<(Box<dyn Write>, History)> {
         self.screen.destroy()
+    }
+
+    fn restore_world(
+        &mut self,
+        name: &str,
+        history: History,
+        prompt: &crate::model::Line,
+        unread_prompt: bool,
+    ) -> Result<()> {
+        if unread_prompt {
+            self.tts_ctrl.lock().unwrap().speak_line(prompt);
+        }
+        self.screen
+            .restore_world(name, history, prompt, unread_prompt)
     }
 
     fn swap_history(&mut self, new: History) -> Result<History> {

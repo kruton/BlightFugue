@@ -24,6 +24,8 @@ Use `/world` to open a saved server or return to its buffer. Other connections k
 
 Each world retains its draft, cursor, prompt mask, command recall, tabs, scroll position, status lines, tags, codec, protocol negotiation, and log. New worlds inherit the console's startup layout. The activity row counts each unread line once across tabs. Displaying a page acknowledges only that page.
 
+With `/set reader_mode on`, scrollback and search follow one continuous transcript. Switching worlds appends a world label, streams unread output from the selected tab, and shows a fresh prompt if one arrived in the background. Lines count as read when streamed. Your draft and cursor still follow the world. Use `/set reader_mode off` to return to the active world’s separate display.
+
 ## Which world does Lua use?
 
 `blight.active_world()` reports the foreground buffer. `blight.current_world()` reports the destination of an implicit command. Each returns `nil` for the console.

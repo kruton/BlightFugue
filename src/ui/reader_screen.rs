@@ -20,6 +20,8 @@ use super::{
 pub struct ReaderScreen {
     screen: Box<dyn Write>,
     history: History,
+    transcript: History,
+    status_lines: Vec<Option<String>>,
     scroll_data: ScrollData,
     output_line: u16,
     prompt_line: u16,
@@ -31,11 +33,21 @@ pub struct ReaderScreen {
 impl ReaderScreen {
     pub fn new(screen: Box<dyn Write>, history: History) -> Result<Self> {
         let (width, height) = termion::terminal_size()?;
-        let output_line = height - 1;
+        Ok(Self::with_size(screen, history, width, height))
+    }
+
+    fn with_size(screen: Box<dyn Write>, history: History, width: u16, height: u16) -> Self {
+        let mut transcript = History::for_tab(1024);
+        for line in history.iter() {
+            transcript.append_line(line.clone());
+        }
+        let output_line = height.saturating_sub(1);
         let prompt_line = height;
         let scroll_data = ScrollData::new();
-        Ok(Self {
+        Self {
             screen,
+            transcript,
+            status_lines: Vec::new(),
             history,
             scroll_data,
             output_line,
@@ -43,42 +55,50 @@ impl ReaderScreen {
             width,
             height,
             prompt_input: None,
-        })
-    }
-
-    #[inline]
-    fn print(&mut self, entry: Line, new_line: bool) {
-        let line = entry.line().to_string();
-        self.history.append_line(entry);
-        if !self.scroll_data.active {
-            self.history
-                .mark_read(self.history.len().saturating_sub(1), 1);
-            write!(
-                self.screen,
-                "{}{}{}{}",
-                Goto(1, self.height - 1),
-                if new_line { "\n" } else { "" },
-                line,
-                Goto(1, self.height)
-            )
-            .unwrap();
         }
     }
 
-    #[inline]
-    fn print_line(&mut self, line: &Line) {
-        if let Some(print_line) = &line.print_line() {
-            self.history.append_str(print_line);
-            if !self.scroll_data.active {
-                writeln!(
-                    self.screen,
-                    "{}\n{}{}",
-                    Goto(1, self.height - 1),
-                    print_line,
-                    Goto(1, self.height)
-                )
-                .unwrap();
+    fn output_rows(line: &Line, width: u16) -> impl Iterator<Item = Line> + '_ {
+        let parts = if line.is_utf8() && !line.line().trim().is_empty() {
+            wrap_line(line.line(), width as usize, 0)
+        } else {
+            vec![line.line()]
+        };
+        parts.into_iter().map(move |part| {
+            let mut row = line.clone();
+            if part != line.line() {
+                row.set_content(part);
             }
+            row
+        })
+    }
+
+    fn display(&mut self, entry: Line, new_line: bool) {
+        if !self.scroll_data.active {
+            self.history
+                .activity
+                .lock()
+                .unwrap()
+                .pending
+                .remove(&entry.id);
+            write!(
+                self.screen,
+                "{}{}{}{}{}",
+                cursor::Save,
+                Goto(1, self.output_line),
+                if new_line { "\n" } else { "" },
+                entry.line(),
+                cursor::Restore,
+            )
+            .unwrap();
+        }
+        self.transcript.append_line(entry);
+    }
+
+    fn print_line(&mut self, line: &Line) {
+        if let Some(text) = line.print_line() {
+            self.history.append_str(text);
+            self.display(Line::from(text), true);
         }
     }
 
@@ -144,18 +164,29 @@ impl ReaderScreen {
     }
 
     fn draw_scroll(&mut self) -> Result<()> {
-        for i in 0..self.height - 1 {
-            let index = self.scroll_data.pos + i as usize;
-            self.history.mark_read(index, 1);
+        let start = self.scroll_data.pos;
+        let count = self
+            .transcript
+            .len()
+            .saturating_sub(start)
+            .min(self.output_line as usize);
+        let padding = self.output_line as usize - count;
+        write!(self.screen, "{}", cursor::Save)?;
+        let mut activity = self.history.activity.lock().unwrap();
+        for i in 0..self.output_line as usize {
             write!(
                 self.screen,
-                "{}{}{}{}",
-                termion::cursor::Goto(1, i + 1),
-                termion::clear::CurrentLine,
-                self.history.get(index).line(),
-                cursor::Goto(1, self.prompt_line),
+                "{}{}",
+                Goto(1, i as u16 + 1),
+                clear::CurrentLine
             )?;
+            if i >= padding {
+                let line = self.transcript.get(start + i - padding);
+                activity.pending.remove(&line.id);
+                write!(self.screen, "{}", line.line())?;
+            }
         }
+        write!(self.screen, "{}", cursor::Restore)?;
         Ok(())
     }
 }
@@ -177,6 +208,9 @@ impl UserInterface for ReaderScreen {
                 cursor::Goto(1, self.prompt_line),
             )?;
             self.reset_scroll()?;
+            if let Some((input, pos)) = self.prompt_input.take() {
+                self.print_prompt_input(&input, pos);
+            }
             self.screen.flush()?;
             Ok(())
         } else {
@@ -193,41 +227,26 @@ impl UserInterface for ReaderScreen {
     }
 
     fn print_output(&mut self, line: &Line) {
-        if !self.scroll_data.active && !line.flags.gag {
-            self.history
-                .activity
-                .lock()
-                .unwrap()
-                .pending
-                .remove(&line.id);
-        }
         // Handle screen clear request from server
         if line.flags.screen_clear {
             self.clear_output_area().ok();
         }
+        let Some(text) = line.print_line() else {
+            return;
+        };
         if line.flags.separate_receives {
-            if let Some(print_line) = line.print_line() {
-                self.history.remove_last_if_prefix(print_line);
-            }
+            self.history.remove_last_if_prefix(text);
+            self.transcript.remove_last_if_prefix(text);
         }
-        if let Some(print_line) = line.print_line() {
-            if !line.is_utf8() || print_line.trim().is_empty() {
-                self.print(line.clone(), !line.flags.separate_receives);
-            } else {
-                let mut new_line = !line.flags.separate_receives;
-                let mut count = 0;
-                let cur_line = self.history.len();
-                for l in wrap_line(print_line, self.width as usize, 0) {
-                    let mut entry = line.clone();
-                    entry.set_content(l);
-                    self.print(entry, new_line);
-                    new_line = true;
-                    count += 1;
-                }
-                if self.scroll_data.scroll_lock && count > self.output_line {
-                    self.scroll_to(cur_line).ok();
-                }
-            }
+        let start = self.transcript.len();
+        let mut count = 0;
+        for row in Self::output_rows(line, self.width) {
+            self.history.append_line(row.clone());
+            self.display(row, count > 0 || !line.flags.separate_receives);
+            count += 1;
+        }
+        if self.scroll_data.scroll_lock && count > usize::from(self.output_line) {
+            self.scroll_to(start).ok();
         }
     }
 
@@ -248,12 +267,17 @@ impl UserInterface for ReaderScreen {
         let chars_before_cursor: String = input.chars().take(pos).collect();
         let mut display_pos = chars_before_cursor.as_str().display_width();
 
-        if let Some((existing, orig_display_pos)) = &self.prompt_input {
+        if let Some((existing, orig_pos)) = &self.prompt_input {
             if (width - 1..width + 1).contains(&display_pos) {
                 // Fall back to default behaviour when the prompt wraps
                 self.print_wrapped_prompt_input(input, pos);
             } else {
-                let mut orig = *orig_display_pos;
+                let mut orig = existing
+                    .chars()
+                    .take(*orig_pos)
+                    .collect::<String>()
+                    .as_str()
+                    .display_width();
                 while display_pos >= width {
                     display_pos -= width;
                     if orig >= width {
@@ -272,7 +296,7 @@ impl UserInterface for ReaderScreen {
         } else {
             self.print_wrapped_prompt_input(input, pos);
         }
-        self.prompt_input = Some((input.to_string(), display_pos));
+        self.prompt_input = Some((sanitized_input, pos));
     }
 
     fn print_send(&mut self, send: &Line) {
@@ -281,6 +305,7 @@ impl UserInterface for ReaderScreen {
         }
         if let Some(print_line) = send.print_line() {
             self.history.append_str(print_line);
+            self.transcript.append_str(print_line);
         }
     }
 
@@ -290,36 +315,12 @@ impl UserInterface for ReaderScreen {
     }
 
     fn reset_scroll(&mut self) -> Result<()> {
-        self.scroll_data.reset(&self.history)?;
-        let output_range = self.output_line;
-        let output_start_index = self.history.len() as i32 - output_range as i32;
-        if output_start_index >= 0 {
-            let output_start_index = output_start_index as usize;
-            for i in 0..output_range {
-                let index = output_start_index + i as usize;
-                self.history.mark_read(index, 1);
-                write!(
-                    self.screen,
-                    "{}{}{}{}",
-                    cursor::Goto(1, 1 + i),
-                    clear::AfterCursor,
-                    self.history.get(index).line(),
-                    cursor::Goto(1, self.prompt_line),
-                )?;
-            }
-        } else {
-            for line in self.history.iter() {
-                write!(
-                    self.screen,
-                    "{}\n{}{}{}",
-                    Goto(1, self.output_line),
-                    clear::AfterCursor,
-                    line.line(),
-                    cursor::Goto(1, self.prompt_line),
-                )?;
-            }
-        }
-        Ok(())
+        self.scroll_data.reset(&self.transcript)?;
+        self.scroll_data.pos = self
+            .transcript
+            .len()
+            .saturating_sub(self.output_line as usize);
+        self.draw_scroll()
     }
 
     fn clear_output_area(&mut self) -> Result<()> {
@@ -334,20 +335,23 @@ impl UserInterface for ReaderScreen {
         }
         // Clear the history buffer
         self.history.clear();
+        self.transcript.clear();
         // Reset scroll state
-        self.scroll_data.reset(&self.history)?;
+        self.scroll_data.reset(&self.transcript)?;
         // Reposition cursor
         write!(self.screen, "{}", cursor::Goto(1, self.prompt_line))?;
         Ok(())
     }
 
     fn scroll_down(&mut self) -> Result<()> {
-        self.scroll_data.clamp(&self.history);
+        self.scroll_data.clamp(&self.transcript);
         if self.scroll_data.active {
-            let output_range = self.output_line as i32;
-            let max_start_index = self.history.len() as i32 - output_range;
+            let max_start_index = self
+                .transcript
+                .len()
+                .saturating_sub(self.output_line as usize);
             let new_start_index = self.scroll_data.pos + 5;
-            if new_start_index >= max_start_index as usize {
+            if new_start_index >= max_start_index {
                 self.reset_scroll()?;
             } else {
                 self.scroll_data.pos = new_start_index;
@@ -362,9 +366,9 @@ impl UserInterface for ReaderScreen {
     }
 
     fn scroll_to(&mut self, row: usize) -> Result<()> {
-        self.scroll_data.clamp(&self.history);
-        if self.history.len() > self.output_line as usize {
-            let max_start_index = self.history.len() as i32 - self.output_line as i32;
+        self.scroll_data.clamp(&self.transcript);
+        if self.transcript.len() > self.output_line as usize {
+            let max_start_index = self.transcript.len() as i32 - self.output_line as i32;
             if max_start_index > 0 && row < max_start_index as usize {
                 self.scroll_data.active = true;
                 self.scroll_data.pos = row;
@@ -377,7 +381,7 @@ impl UserInterface for ReaderScreen {
     }
 
     fn scroll_top(&mut self) -> Result<()> {
-        if self.history.len() as u16 >= self.output_line {
+        if self.transcript.len() as u16 >= self.output_line {
             self.scroll_data.active = true;
             self.scroll_data.pos = 0;
             self.draw_scroll()?;
@@ -386,12 +390,12 @@ impl UserInterface for ReaderScreen {
     }
 
     fn scroll_up(&mut self) -> Result<()> {
-        self.scroll_data.clamp(&self.history);
+        self.scroll_data.clamp(&self.transcript);
         let output_range = self.output_line as usize;
-        if self.history.len() > output_range {
+        if self.transcript.len() > output_range {
             if !self.scroll_data.active {
                 self.scroll_data.active = true;
-                self.scroll_data.pos = self.history.len() - output_range;
+                self.scroll_data.pos = self.transcript.len() - output_range;
             }
             self.scroll_data.pos -= self.scroll_data.pos.min(5);
             self.draw_scroll()?;
@@ -400,31 +404,31 @@ impl UserInterface for ReaderScreen {
     }
 
     fn find_up(&mut self, pattern: &Regex) -> Result<()> {
-        self.scroll_data.clamp(&self.history);
+        self.scroll_data.clamp(&self.transcript);
         let scroll_range = self.output_line as usize;
         let pos = if self.scroll_data.active {
             self.scroll_data.pos
-        } else if self.history.len() > scroll_range {
-            self.history.len() - scroll_range
+        } else if self.transcript.len() > scroll_range {
+            self.transcript.len() - scroll_range
         } else {
-            self.history.len()
+            self.transcript.len()
         };
-        if let Some(line) = self.history.find_backward(pattern, pos) {
+        if let Some(line) = self.transcript.find_backward(pattern, pos) {
             self.scroll_data.hilite = Some(pattern.clone());
-            self.scroll_to(0.max(line))?;
+            self.scroll_to(line)?;
         }
         Ok(())
     }
 
     fn find_down(&mut self, pattern: &Regex) -> Result<()> {
-        self.scroll_data.clamp(&self.history);
+        self.scroll_data.clamp(&self.transcript);
         if self.scroll_data.active {
             if let Some(line) = self
-                .history
-                .find_forward(pattern, self.history.len().min(self.scroll_data.pos + 1))
+                .transcript
+                .find_forward(pattern, self.transcript.len().min(self.scroll_data.pos + 1))
             {
                 self.scroll_data.hilite = Some(pattern.clone());
-                self.scroll_to(line.min(self.history.len() - 1))?;
+                self.scroll_to(line.min(self.transcript.len() - 1))?;
             }
         }
         Ok(())
@@ -460,15 +464,18 @@ impl UserInterface for ReaderScreen {
         self.history.set_capacity(capacity);
     }
 
-    fn set_status_line(&mut self, _line: usize, _info: String) -> Result<()> {
+    fn set_status_line(&mut self, line: usize, info: String) -> Result<()> {
+        self.status_lines
+            .resize(self.status_lines.len().max(line + 1), None);
+        self.status_lines[line] = Some(info);
         Ok(())
     }
 
     fn swap_status_lines(
         &mut self,
-        _status_lines: Vec<Option<String>>,
+        status_lines: Vec<Option<String>>,
     ) -> Result<Vec<Option<String>>> {
-        Ok(Vec::new())
+        Ok(std::mem::replace(&mut self.status_lines, status_lines))
     }
 
     fn set_top_line(&mut self, _info: Option<String>) -> anyhow::Result<()> {
@@ -512,22 +519,40 @@ impl UserInterface for ReaderScreen {
         Ok((self.screen, self.history))
     }
 
-    fn swap_history(
+    fn restore_world(
         &mut self,
-        mut new: super::history::History,
-    ) -> Result<super::history::History> {
-        new.show_eviction_notice();
-        self.history.saved_scroll = Some(self.scroll_data.clone());
-        self.scroll_data = new.saved_scroll.take().unwrap_or_else(ScrollData::new);
-        if let Some(index) = new.first_unread() {
-            self.scroll_data.active = true;
-            self.scroll_data.pos = index;
+        name: &str,
+        history: History,
+        prompt: &Line,
+        unread_prompt: bool,
+    ) -> Result<()> {
+        self.display(Line::from(format!("[World: {name}]")), true);
+        self.swap_history(history)?;
+        if unread_prompt {
+            self.print_prompt(prompt);
         }
-        let old = std::mem::replace(&mut self.history, new);
+        self.prompt_input = None;
+        Ok(())
+    }
+
+    fn swap_history(&mut self, mut new: History) -> Result<History> {
         if self.scroll_data.active {
-            self.draw_scroll()?;
-        } else {
-            self.setup()?;
+            self.reset_scroll()?;
+        }
+        new.show_eviction_notice();
+        let old = std::mem::replace(&mut self.history, new);
+        let pending = self.history.activity.lock().unwrap().pending.clone();
+        if pending.is_empty() {
+            return Ok(old);
+        }
+        for index in 0..self.history.len() {
+            let line = self.history.get(index);
+            if pending.contains(&line.id) && !line.flags.gag {
+                let line = line.clone();
+                for row in Self::output_rows(&line, self.width) {
+                    self.display(row, true);
+                }
+            }
         }
         Ok(old)
     }
@@ -536,5 +561,93 @@ impl UserInterface for ReaderScreen {
         // Reader mode skips the tab indicator (it's a screen-reader-friendly
         // single-stream view). The active tab still drives what's read.
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reader_streams_only_unseen_lines_and_keeps_world_histories_separate() {
+        let mut screen =
+            ReaderScreen::with_size(Box::new(std::io::sink()), History::for_tab(1), 80, 24);
+        screen.print_output(&Line::from("a live"));
+        let mut b = History::for_tab(1);
+        let unseen = Line::from("b unseen");
+        b.activity.lock().unwrap().pending.insert(unseen.id);
+        b.append_line(unseen);
+        b.append_str("already seen");
+        let a = screen.swap_history(b).unwrap();
+        assert_eq!(a.len(), 1);
+        assert_eq!(screen.history.unread(), 0);
+        screen.print_output(&Line::from("b live"));
+        let b = screen.swap_history(a).unwrap();
+        assert_eq!(b.len(), 3);
+        screen.swap_history(b).unwrap();
+        assert_eq!(
+            screen.transcript.iter().map(Line::line).collect::<Vec<_>>(),
+            ["a live", "b unseen", "b live"]
+        );
+    }
+
+    #[test]
+    fn long_backlog_streams_in_order_and_leaves_the_reader_live() {
+        let mut screen =
+            ReaderScreen::with_size(Box::new(std::io::sink()), History::for_tab(1), 80, 4);
+        let mut history = History::for_tab(1);
+        history.activity.lock().unwrap().evicted = 2;
+        history.append_str("old");
+        for i in 1..=8 {
+            let line = Line::from(i.to_string());
+            history.activity.lock().unwrap().pending.insert(line.id);
+            history.append_line(line);
+        }
+        screen
+            .restore_world("b", history, &Line::from(""), false)
+            .unwrap();
+        screen.print_output(&Line::from("live"));
+        assert!(!screen.scroll_data.active);
+        assert_eq!(screen.history.unread(), 0);
+        assert_eq!(
+            screen.transcript.iter().map(Line::line).collect::<Vec<_>>(),
+            [
+                "[World: b]",
+                "[**] 2 unread lines were evicted from scrollback",
+                "1",
+                "2",
+                "3",
+                "4",
+                "5",
+                "6",
+                "7",
+                "8",
+                "live"
+            ]
+        );
+    }
+
+    #[test]
+    fn reader_announces_only_fresh_prompts_after_unread_output() {
+        let mut screen =
+            ReaderScreen::with_size(Box::new(std::io::sink()), History::for_tab(1), 80, 4);
+        let mut b = History::for_tab(1);
+        let line = Line::from("hello");
+        b.activity.lock().unwrap().pending.insert(line.id);
+        b.append_line(line);
+        screen
+            .restore_world("b", b, &Line::from("B>"), true)
+            .unwrap();
+        screen
+            .restore_world("a", History::for_tab(1), &Line::from("A>"), false)
+            .unwrap();
+        screen.scroll_up().unwrap();
+        assert!(screen.scroll_data.active);
+        screen.scroll_down().unwrap();
+        assert!(!screen.scroll_data.active);
+        assert_eq!(
+            screen.transcript.iter().map(Line::line).collect::<Vec<_>>(),
+            ["[World: b]", "hello", "B>", "[World: a]"]
+        );
     }
 }

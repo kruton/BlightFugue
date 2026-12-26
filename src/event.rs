@@ -777,7 +777,7 @@ impl EventHandler {
         drop(worlds);
 
         if let Some(old_tab_set) = old_tab_set {
-            let old_history = screen.swap_history(crate::ui::History::new())?;
+            let old_history = screen.swap_history(crate::ui::History::for_tab(1024))?;
             old_tab_set
                 .lock()
                 .unwrap()
@@ -818,50 +818,24 @@ impl EventHandler {
         worlds.active_world = target_world_name.to_string();
         drop(buffer);
         let new_world = worlds.worlds.get_mut(target_world_name).unwrap();
-        new_world.unread_prompt = false;
+        let unread_prompt = std::mem::take(&mut new_world.unread_prompt);
         let new_tab_set = new_world.tab_set.clone();
-        let status_lines = new_world.status_lines.clone();
-        let status_height = new_world.display.status_height;
-        let top_area = new_world.top_area.clone();
-        let tags = new_world.tags.clone();
-        let tag_mask = new_world.display.tag_mask.clone();
-        let show_tags = new_world.display.show_tags;
         let history_capacity = new_world.display.history_capacity;
-        let prompt = new_world.prompt.clone();
-        let conn = new_world.connection.lock().unwrap();
-        let host = conn.host.clone();
-        let port = conn.port;
-        drop(conn);
         drop(worlds);
 
-        // 3. Take active history from new world's TabSet and install in screen
         let mut new_history = new_tab_set.lock().unwrap().take_active_history();
         new_history.set_capacity(history_capacity);
-        screen.set_status_area_height(status_height)?;
-        screen.swap_status_lines(status_lines)?;
-        screen.replace_top_area(top_area)?;
-        screen.set_show_tags(show_tags)?;
-        screen.set_tag_mask(tag_mask);
-        screen.set_history_capacity(history_capacity);
-        screen.clear_tags()?;
-        for tag in tags {
-            screen.add_tag(&tag)?;
-        }
+        let prompt = crate::ui::UiWrapper::apply_world_display(screen.as_mut(), &self.session)?;
         let mut buffer = self.session.command_buffer.lock().unwrap();
         buffer.enable_last_command(self.session.setting("last_command", target_world_name));
-        screen.print_prompt_input(&buffer.get_masked_buffer(), buffer.get_pos());
         {
             let mut script = self.session.lua_script.lock().unwrap();
             script.set_prompt_content(buffer.get_masked_buffer(), buffer.get_pos());
             script.set_prompt_mask_content(buffer.get_mask());
         }
 
-        // 4. Update host/port & tab indicator
-        screen.set_host(&host, port)?;
-        let tab_list = new_tab_set.lock().unwrap().list();
-        screen.set_tab_indicator(tab_list)?;
-        screen.print_prompt(&prompt);
-        screen.swap_history(new_history)?;
+        screen.restore_world(target_world_name, new_history, &prompt, unread_prompt)?;
+        screen.print_prompt_input(&buffer.get_masked_buffer(), buffer.get_pos());
 
         Ok(())
     }
@@ -2194,10 +2168,14 @@ mod event_test {
             });
         screen.expect_set_host().times(2).returning(|_, _| Ok(()));
         screen.expect_clear_tags().times(2).returning(|| Ok(()));
-        screen.expect_print_prompt().times(2).return_const(());
+        screen.expect_print_prompt().times(1).return_const(());
+        screen
+            .expect_restore_world()
+            .times(1)
+            .returning(|_, _, _, _| Ok(()));
         screen
             .expect_swap_history()
-            .times(2)
+            .times(1)
             .returning(|_| Ok(crate::ui::History::new()));
         screen
             .expect_swap_status_lines()
@@ -2239,8 +2217,12 @@ mod event_test {
         screen.expect_set_history_capacity().return_const(());
         screen.expect_print_prompt_input().return_const(());
         screen
+            .expect_restore_world()
+            .times(1)
+            .returning(|_, _, _, _| Ok(()));
+        screen
             .expect_swap_history()
-            .times(2)
+            .times(1)
             .returning(|_| Ok(crate::ui::History::new()));
         screen
             .expect_swap_status_lines()
@@ -2251,7 +2233,7 @@ mod event_test {
             .expect_set_tab_indicator()
             .times(1)
             .returning(|_| Ok(()));
-        screen.expect_print_prompt().times(1).return_const(());
+
         let mut screen: Box<dyn UserInterface> = Box::new(screen);
         handler
             .handle_server_events(Event::CloseWorld(None), &mut screen)
@@ -2303,17 +2285,28 @@ mod event_test {
         screen.expect_set_history_capacity().return_const(());
         screen.expect_print_prompt_input().return_const(());
         let mut sequence = mockall::Sequence::new();
-        for (world, text) in [("a", "A>"), ("b", "B>"), ("a", "A>")] {
+        screen
+            .expect_print_prompt()
+            .withf(|line| line.line() == "A>" && line.world.as_deref() == Some("a"))
+            .times(1)
+            .in_sequence(&mut sequence)
+            .return_const(());
+        for (world, text, unread) in [("b", "B>", true), ("a", "A>", false)] {
             screen
-                .expect_print_prompt()
-                .withf(move |line| line.line() == text && line.world.as_deref() == Some(world))
+                .expect_restore_world()
+                .withf(move |name, _, line, fresh| {
+                    name == world
+                        && line.line() == text
+                        && line.world.as_deref() == Some(world)
+                        && *fresh == unread
+                })
                 .times(1)
                 .in_sequence(&mut sequence)
-                .return_const(());
+                .returning(|_, _, _, _| Ok(()));
         }
         screen
             .expect_swap_history()
-            .times(4)
+            .times(2)
             .returning(|_| Ok(crate::ui::History::new()));
         screen
             .expect_swap_status_lines()
@@ -2363,8 +2356,12 @@ mod event_test {
         screen.expect_set_history_capacity().return_const(());
         screen.expect_print_prompt_input().return_const(());
         screen
+            .expect_restore_world()
+            .times(1)
+            .returning(|_, _, _, _| Ok(()));
+        screen
             .expect_swap_history()
-            .times(2)
+            .times(1)
             .returning(|_| Ok(crate::ui::History::new()));
         let mut sequence = mockall::Sequence::new();
         screen
@@ -2384,7 +2381,7 @@ mod event_test {
             .expect_set_tab_indicator()
             .times(1)
             .returning(|_| Ok(()));
-        screen.expect_print_prompt().times(1).return_const(());
+
         let mut screen: Box<dyn UserInterface> = Box::new(screen);
 
         handler.switch_to_world("b", &mut screen).unwrap();
@@ -2419,6 +2416,7 @@ mod event_test {
             .with(eq(Line::from("Output line")))
             .times(1)
             .return_const(());
+
         screen.expect_print_prompt().times(1).return_const(());
         screen.expect_print_prompt_input().times(1).return_const(());
         screen
