@@ -13,8 +13,7 @@ pub fn register_panic_hook(headless: bool) {
         };
 
         if !headless {
-            // Attempt to reset the terminal since we crashed
-            println!("\x1b[2J\x1b[r\x1b[?1049l");
+            crate::ui::Terminal::restore();
         }
 
         println!("\x1b[31m");

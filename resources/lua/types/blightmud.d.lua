@@ -236,7 +236,7 @@ function BlightLib.previous_world() end
 ---- Function keys: `"f1"` – `"f12"`
 ---- Control keys: `"ctrl-a"` – `"ctrl-z"` (case-insensitive)
 ---- Alt keys: `"alt-X"` or `"Alt-X"` (capitalisation matters for Alt)
----- Raw escape sequences: e.g. `"\x1b[1;5A"` for Ctrl-Up
+---- Named keys: `"ctrl-up"`, `"ctrl-pageup"`, `"ctrl-pagedown"`, `"backtab"`. Raw escape sequences are unsupported.
 ---
 ---Note: `ctrl-c` and `ctrl-l` cannot be rebound.
 ---@param key string
@@ -246,7 +246,7 @@ function BlightLib.bind(key, callback, options) end
 
 ---Starts a temporary input preview from a foreground key binding.
 ---Return text and cursor to continue, just text to accept, or nil to cancel.
----@param handler fun(key: string): string?, integer?
+---@param handler fun(key: string, paste?: string): string?, integer?
 ---@param text string
 ---@param cursor integer 1-based character position
 function BlightLib.capture_input(handler, text, cursor) end

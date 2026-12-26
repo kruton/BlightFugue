@@ -1,3 +1,4 @@
+use super::input::Input;
 use crate::event::QuitMethod;
 use crate::model::{Completions, Line, PromptMask, Servers};
 use crate::{event::Event, tts::TTSController};
@@ -5,12 +6,8 @@ use crate::{lua::LuaScript, lua::UiEvent, session::Session, SaveData};
 use log::debug;
 use rs_complete::CompletionTree;
 use std::collections::HashSet;
-use std::{
-    io::stdin,
-    sync::{mpsc::Sender, Arc, Mutex},
-};
+use std::sync::{mpsc::Sender, Arc, Mutex};
 use std::{mem, thread};
-use termion::{event::Key, input::TermRead};
 
 #[derive(Default)]
 struct CompletionStepData {
@@ -141,28 +138,20 @@ impl CommandBuffer {
         }
     }
 
-    fn preview_key(&mut self, key: Key, script: &Arc<Mutex<LuaScript>>) -> Option<Event> {
+    fn preview_key(&mut self, key: &Input, script: &Arc<Mutex<LuaScript>>) -> Option<Event> {
         self.preview.as_ref()?;
-        let name = match key {
-            Key::Char('\n') => "enter".into(),
-            Key::Char('\t') => "tab".into(),
-            Key::Char(c) => c.to_string(),
-            Key::Ctrl('g') => {
+        let (name, paste) = match key {
+            Input::Char(c) => (c.to_string(), None),
+            Input::Paste(text) => ("paste".into(), Some(text.as_str())),
+            Input::Key(name) if name == "ctrl-g" => {
                 self.cancel_preview();
                 return Some(Event::RefreshInput);
             }
-            Key::Ctrl('l') | Key::AltLeft | Key::AltRight | Key::Alt(_) => return None,
-            Key::Ctrl(c) => human_key("ctrl-", c),
-            Key::Esc => "esc".into(),
-            Key::BackTab => "backtab".into(),
-            Key::Backspace => "backspace".into(),
-            Key::Up => "up".into(),
-            Key::Down => "down".into(),
-            Key::Left => "left".into(),
-            Key::Right => "right".into(),
-            _ => return Some(Event::RefreshInput),
+            Input::Key(name) if name == "ctrl-l" || name.starts_with("alt-") => return None,
+            Input::Key(name) => (name.clone(), None),
+            _ => return None,
         };
-        let response = script.lock().unwrap().input_key(&name);
+        let response = script.lock().unwrap().input_key(&name, paste);
         match response {
             Some((text, Some(cursor))) => {
                 self.apply_ui_event(UiEvent::InputPreview(text, cursor), None)
@@ -430,151 +419,32 @@ impl CommandBuffer {
     }
 }
 
-fn parse_mouse_event(event: termion::event::MouseEvent, writer: &Sender<Event>) {
-    use termion::event::{MouseButton, MouseEvent};
-    match event {
-        MouseEvent::Press(MouseButton::WheelUp, ..) => writer.send(Event::ScrollUp).unwrap(),
-        MouseEvent::Press(MouseButton::WheelDown, ..) => writer.send(Event::ScrollDown).unwrap(),
-        _ => {}
-    }
-}
-
-fn parse_key_event(
-    key: termion::event::Key,
-    buffer: &mut CommandBuffer,
-    writer: &Sender<Event>,
-    tts_ctrl: &mut Arc<Mutex<TTSController>>,
-    script: &mut Arc<Mutex<LuaScript>>,
-) {
-    match key {
-        Key::Char('\n') => {
-            let mut line = Line::from(buffer.submit());
-            line.flags.source = Some("user".to_string());
-            let target = script.lock().unwrap().displayed_world();
-            let event = script
-                .lock()
-                .unwrap()
-                .capture_display_event(Event::ServerInput(target, line));
-            writer.send(event).unwrap();
-            if let Ok(mut script) = script.lock() {
-                script.set_prompt_content(String::new(), 0);
-            }
-        }
-        Key::Char('\t') => buffer.tab_complete(),
-        Key::Char(c) => {
-            tts_ctrl.lock().unwrap().key_press(c);
-            buffer.push_key(c);
-            if let Ok(mut script) = script.lock() {
-                script.set_prompt_content(buffer.get_buffer(), buffer.get_pos());
-            }
-            buffer.last_buffer.clear();
-        }
-        Key::Ctrl('l') => writer.send(Event::Redraw).unwrap(),
-        Key::Ctrl('c') => {
-            writer.send(Event::Quit(QuitMethod::CtrlC)).unwrap();
-        }
-
-        // Input navigation
-        Key::Left => buffer.step_left(),
-        Key::Right => buffer.step_right(),
-        Key::Backspace => {
-            if let Some(c) = buffer.remove() {
-                if let Ok(mut tts_ctrl) = tts_ctrl.lock() {
-                    tts_ctrl.key_press(c);
-                }
-            }
-            if let Ok(mut script) = script.lock() {
-                script.set_prompt_content(buffer.get_buffer(), buffer.get_pos());
-            }
-            buffer.last_buffer.clear();
-        }
-        Key::Delete => buffer.delete_right(),
-        _ => {}
-    };
-}
-
 fn check_command_binds(
-    cmd: termion::event::Key,
+    name: &str,
     buffer: &mut CommandBuffer,
     script: &Arc<Mutex<LuaScript>>,
     writer: &Sender<Event>,
-) -> bool {
-    let mut ran = false;
-    if let Ok(mut script) = script.lock() {
-        ran = match cmd {
-            Key::Ctrl(c) => script.check_bindings(&human_key("ctrl-", c)),
-            Key::CtrlUp => script.check_bindings("ctrl-up"),
-            Key::CtrlDown => script.check_bindings("ctrl-down"),
-            Key::CtrlLeft => script.check_bindings("ctrl-left"),
-            Key::CtrlRight => script.check_bindings("ctrl-right"),
-            Key::AltUp => script.check_bindings("alt-up"),
-            Key::AltDown => script.check_bindings("alt-down"),
-            Key::AltLeft => script.check_bindings("alt-left"),
-            Key::AltRight => script.check_bindings("alt-right"),
-            Key::ShiftUp => script.check_bindings("shift-up"),
-            Key::ShiftDown => script.check_bindings("shift-down"),
-            Key::ShiftLeft => script.check_bindings("shift-left"),
-            Key::ShiftRight => script.check_bindings("shift-right"),
-            Key::Alt(c) => script.check_bindings(&human_key("alt-", c)),
-            Key::F(n) => script.check_bindings(&format!("f{n}")),
-            Key::PageUp => script.check_bindings("pageup") || script.check_bindings("page up"),
-            Key::PageDown => {
-                script.check_bindings("pagedown") || script.check_bindings("page down")
+) -> anyhow::Result<bool> {
+    let ran = {
+        let mut script = script.lock().unwrap();
+        script.check_bindings(name)
+            || match name {
+                "pageup" => script.check_bindings("page up"),
+                "pagedown" => script.check_bindings("page down"),
+                _ => false,
             }
-            Key::Home => script.check_bindings("home"),
-            Key::End => script.check_bindings("end"),
-            Key::Up => script.check_bindings("up"),
-            Key::Down => script.check_bindings("down"),
-            _ => false,
-        }
+    };
+    if ran {
+        handle_script_ui_io(buffer, script, writer)?;
     }
-    handle_script_ui_io(buffer, script, writer);
-    ran
-}
-
-/// Convert a key combination to a human-readable form.
-fn human_key(prefix: &str, c: char) -> String {
-    let mut out = prefix.to_owned();
-    match c {
-        '\u{7f}' => out.push_str("backspace"),
-        '\u{1b}' => out.push_str("escape"),
-        _ => out.push(c),
-    }
-    out
-}
-
-fn check_escape_bindings(
-    escape: &str,
-    buffer: &mut CommandBuffer,
-    script: &Arc<Mutex<LuaScript>>,
-    writer: &Sender<Event>,
-) {
-    if let Ok(mut script) = script.lock() {
-        if !script.check_bindings(&escape.to_lowercase()) {
-            writer
-                .send(Event::Info(format!("Unknown command: {escape:?}")))
-                .unwrap();
-        }
-    }
-    handle_script_ui_io(buffer, script, writer);
-    writer
-        .send(
-            script
-                .lock()
-                .unwrap()
-                .capture_display_event(Event::UserInputBuffer(
-                    buffer.get_buffer(),
-                    buffer.get_pos(),
-                )),
-        )
-        .unwrap();
+    Ok(ran)
 }
 
 fn handle_script_ui_io(
     buffer: &mut CommandBuffer,
     script: &Arc<Mutex<LuaScript>>,
     writer: &Sender<Event>,
-) {
+) -> anyhow::Result<()> {
     let events = script.lock().unwrap().get_ui_events();
     for event in events {
         let scroll = match event {
@@ -587,118 +457,133 @@ fn handle_script_ui_io(
                 continue;
             }
         };
-        writer
-            .send(script.lock().unwrap().capture_display_event(scroll))
-            .unwrap();
+        writer.send(script.lock().unwrap().capture_display_event(scroll))?;
     }
-    if let Ok(mut script) = script.lock() {
-        script.set_prompt_content(buffer.get_buffer(), buffer.get_pos());
-        script.get_output_lines().iter().for_each(|l| {
-            writer.send(Event::Output(l.clone())).unwrap();
-        });
+    let mut script = script.lock().unwrap();
+    script.set_prompt_content(buffer.get_buffer(), buffer.get_pos());
+    for line in script.get_output_lines() {
+        writer.send(Event::Output(line))?;
     }
+    Ok(())
+}
+
+fn edit_input(
+    session: &Session,
+    buffer: &mut CommandBuffer,
+    input: Input,
+) -> anyhow::Result<Option<Event>> {
+    let writer = &session.main_writer;
+    let script = &session.lua_script;
+    if let Some(event) = buffer.preview_key(&input, script) {
+        return Ok(Some(event));
+    }
+
+    let orig_pos = buffer.get_pos();
+    let orig_len = buffer.buffer.len();
+    let mut bound = false;
+    match input {
+        Input::Char(c) => {
+            session.tts_ctrl.lock().unwrap().key_press(c);
+            buffer.push_key(c);
+            buffer.last_buffer.clear();
+        }
+        Input::Paste(text) => {
+            let pos = buffer.get_pos();
+            buffer.buffer.splice(pos..pos, text.chars());
+            buffer.cursor_pos += text.chars().count();
+            buffer.clear_mask();
+            buffer.completion.clear();
+            buffer.last_buffer.clear();
+        }
+        Input::Key(name) if check_command_binds(&name, buffer, script, writer)? => bound = true,
+        Input::Key(name) => match name.as_str() {
+            "enter" | "ctrl-j" => {
+                let mut line = Line::from(buffer.submit());
+                line.flags.source = Some("user".into());
+                let lua = script.lock().unwrap();
+                writer.send(
+                    lua.capture_display_event(Event::ServerInput(lua.displayed_world(), line)),
+                )?;
+            }
+            "tab" => buffer.tab_complete(),
+            "ctrl-l" => {
+                writer.send(Event::Redraw)?;
+                return Ok(None);
+            }
+            "ctrl-c" => {
+                writer.send(Event::Quit(QuitMethod::CtrlC))?;
+                return Ok(None);
+            }
+            "left" => buffer.step_left(),
+            "right" => buffer.step_right(),
+            "backspace" => {
+                if let Some(c) = buffer.remove() {
+                    session.tts_ctrl.lock().unwrap().key_press(c);
+                }
+                buffer.last_buffer.clear();
+            }
+            "delete" => buffer.delete_right(),
+            _ => return Ok(None),
+        },
+        _ => unreachable!(),
+    }
+
+    if buffer.preview.is_some() {
+        Ok(Some(Event::RefreshInput))
+    } else if orig_len == buffer.buffer.len() && orig_pos != buffer.get_pos() {
+        Ok(Some(Event::UserInputCursor(buffer.get_pos())))
+    } else if !bound || orig_len != buffer.buffer.len() {
+        let (text, pos) = buffer.display_input();
+        Ok(Some(Event::UserInputBuffer(text, pos)))
+    } else {
+        Ok(None)
+    }
+}
+
+fn handle_input(session: &Session, input: Input) -> anyhow::Result<()> {
+    let event = match input {
+        Input::Resize => Event::Redraw,
+        Input::ScrollUp => Event::ScrollUp,
+        Input::ScrollDown => Event::ScrollDown,
+        _ => {
+            let mut buffer = session.command_buffer.lock().unwrap();
+            let Some(event) = edit_input(session, &mut buffer, input)? else {
+                return Ok(());
+            };
+            let mut lua = session.lua_script.lock().unwrap();
+            if !matches!(event, Event::RefreshInput) {
+                lua.set_prompt_mask_content(buffer.get_mask());
+                lua.set_prompt_content(buffer.get_buffer(), buffer.get_pos());
+            }
+            lua.capture_display_event(event)
+        }
+    };
+    session.main_writer.send(event)?;
+    Ok(())
 }
 
 pub fn spawn_input_thread(session: Session) -> thread::JoinHandle<()> {
     thread::Builder::new()
-        .name("input-thread".to_string())
+        .name("input-thread".into())
         .spawn(move || {
             debug!("Input stream spawned");
-            let writer = session.main_writer.clone();
-            let mut script = session.lua_script.clone();
-            let stdin = stdin();
-            let buffer = session.command_buffer.clone();
-            let mut tts_ctrl = session.tts_ctrl;
-
-            for e in stdin.events() {
-                match e.unwrap() {
-                    termion::event::Event::Key(key) => {
-                        if let Ok(mut buffer) = buffer.lock() {
-                            if let Some(event) = buffer.preview_key(key, &script) {
-                                let mut lua = script.lock().unwrap();
-                                if let Event::UserInputBuffer(text, pos) = &event {
-                                    lua.set_prompt_mask_content(buffer.get_mask());
-                                    lua.set_prompt_content(text.clone(), *pos);
-                                }
-                                writer.send(lua.capture_display_event(event)).unwrap();
-                                continue;
-                            }
-                            let orig_pos = buffer.get_pos();
-                            let orig_len = buffer.buffer.len();
-                            let bind_ran = check_command_binds(key, &mut buffer, &script, &writer);
-                            if buffer.preview.is_some() && bind_ran {
-                                writer
-                                    .send(
-                                        script
-                                            .lock()
-                                            .unwrap()
-                                            .capture_display_event(Event::RefreshInput),
-                                    )
-                                    .unwrap();
-                                continue;
-                            }
-                            if !bind_ran {
-                                parse_key_event(
-                                    key,
-                                    &mut buffer,
-                                    &writer,
-                                    &mut tts_ctrl,
-                                    &mut script,
-                                );
-                            }
-                            if orig_len == buffer.buffer.len() && orig_pos != buffer.get_pos() {
-                                writer
-                                    .send(script.lock().unwrap().capture_display_event(
-                                        Event::UserInputCursor(buffer.get_pos()),
-                                    ))
-                                    .unwrap();
-                            } else if !bind_ran || orig_len != buffer.buffer.len() {
-                                if let Ok(mut luascript) = script.lock() {
-                                    luascript.set_prompt_mask_content(&buffer.prompt_mask);
-                                    luascript
-                                        .set_prompt_content(buffer.get_buffer(), buffer.get_pos());
-                                }
-
-                                // If 'last command' is applicable then render it.
-                                if buffer.buffer.is_empty() && !buffer.last_buffer.is_empty() {
-                                    let mask = buffer.get_last_command_mask();
-                                    writer
-                                        .send(script.lock().unwrap().capture_display_event(
-                                            Event::UserInputBuffer(
-                                                mask.mask_buffer(&buffer.last_buffer),
-                                                0,
-                                            ),
-                                        ))
-                                        .unwrap();
-                                } else {
-                                    writer
-                                        .send(script.lock().unwrap().capture_display_event(
-                                            Event::UserInputBuffer(
-                                                buffer.get_buffer(),
-                                                buffer.get_pos(),
-                                            ),
-                                        ))
-                                        .unwrap();
-                                }
+            loop {
+                match crossterm::event::read() {
+                    Ok(event) => {
+                        if let Some(input) = Input::from_event(event) {
+                            if handle_input(&session, input).is_err() {
+                                break;
                             }
                         }
                     }
-                    termion::event::Event::Mouse(event) => parse_mouse_event(event, &writer),
-                    termion::event::Event::Unsupported(bytes) => {
-                        if let Ok(escape) = String::from_utf8(bytes.clone()) {
-                            if let Ok(mut buffer) = buffer.lock() {
-                                check_escape_bindings(
-                                    &escape.to_lowercase(),
-                                    &mut buffer,
-                                    &script,
-                                    &writer,
-                                );
-                            }
-                        } else {
-                            writer
-                                .send(Event::Info(format!("Unknown command: {bytes:?}")))
-                                .unwrap();
-                        }
+                    Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(err) => {
+                        let _ = session
+                            .main_writer
+                            .send(Event::Quit(QuitMethod::Error(format!(
+                                "Terminal input failed: {err}"
+                            ))));
+                        break;
                     }
                 }
             }
@@ -713,7 +598,7 @@ mod command_test {
     use std::sync::mpsc::{channel, Receiver, Sender};
     use std::sync::{Arc, Mutex};
 
-    use termion::event::Key;
+    use super::Input;
 
     use super::check_command_binds;
     use super::CommandBuffer;
@@ -876,15 +761,28 @@ mod command_test {
     }
 
     #[test]
-    fn test_human_key() {
-        use super::human_key;
-
-        assert_eq!(human_key("alt-", '\u{7f}'), "alt-backspace");
-        assert_eq!(human_key("ctrl-", '\u{7f}'), "ctrl-backspace");
-        assert_eq!(human_key("alt-", '\u{1b}'), "alt-escape");
-        assert_eq!(human_key("ctrl-", '\u{1b}'), "ctrl-escape");
-        assert_eq!(human_key("ctrl-", 'd'), "ctrl-d");
-        assert_eq!(human_key("f", 'x'), "fx");
+    fn paste_edits_the_foreground_draft_without_submitting() {
+        let (tx, rx) = channel();
+        let (timer, _) = channel();
+        let session = crate::session::SessionBuilder::new()
+            .main_writer(tx)
+            .timer_writer(timer)
+            .screen_dimensions((80, 24))
+            .build();
+        rx.try_iter().for_each(drop);
+        {
+            let mut draft = session.command_buffer.lock().unwrap();
+            draft.set("ab".into());
+            draft.set_pos(1);
+        }
+        super::handle_input(&session, Input::Paste("é界".into())).unwrap();
+        let draft = session.command_buffer.lock().unwrap();
+        assert_eq!(draft.get_buffer(), "aé界b");
+        assert_eq!(draft.get_pos(), 3);
+        assert!(
+            matches!(rx.try_recv().unwrap(), Event::Owned(_,_,_,event) if matches!(*event, Event::UserInputBuffer(_, 3)))
+        );
+        assert!(rx.try_recv().is_err());
     }
 
     #[test]
@@ -939,88 +837,31 @@ mod command_test {
         ));
         let mut buffer = CommandBuffer::new(tts, script.clone(), false);
 
-        assert!(check_command_binds(
-            Key::Alt('b'),
-            &mut buffer,
-            &script,
-            &tx
-        ));
-        assert!(check_command_binds(
-            Key::Alt('f'),
-            &mut buffer,
-            &script,
-            &tx
-        ));
-        assert!(check_command_binds(
-            Key::Alt('d'),
-            &mut buffer,
-            &script,
-            &tx
-        ));
-        assert!(check_command_binds(
-            Key::Alt('\u{7f}'),
-            &mut buffer,
-            &script,
-            &tx
-        ));
-        assert!(check_command_binds(
-            Key::Ctrl('a'),
-            &mut buffer,
-            &script,
-            &tx
-        ));
-        assert!(check_command_binds(
-            Key::Ctrl('b'),
-            &mut buffer,
-            &script,
-            &tx
-        ));
-        assert!(check_command_binds(
-            Key::Ctrl('e'),
-            &mut buffer,
-            &script,
-            &tx
-        ));
-        assert!(check_command_binds(
-            Key::Ctrl('f'),
-            &mut buffer,
-            &script,
-            &tx
-        ));
-        assert!(check_command_binds(
-            Key::Ctrl('d'),
-            &mut buffer,
-            &script,
-            &tx
-        ));
-        assert!(check_command_binds(
-            Key::Ctrl('h'),
-            &mut buffer,
-            &script,
-            &tx
-        ));
-        assert!(check_command_binds(
-            Key::Ctrl('k'),
-            &mut buffer,
-            &script,
-            &tx
-        ));
-        assert!(check_command_binds(
-            Key::Ctrl('u'),
-            &mut buffer,
-            &script,
-            &tx
-        ));
-
-        assert!(check_command_binds(Key::Home, &mut buffer, &script, &tx));
-        assert!(check_command_binds(Key::End, &mut buffer, &script, &tx));
-        assert!(check_command_binds(Key::PageUp, &mut buffer, &script, &tx));
-        assert!(check_command_binds(
-            Key::PageDown,
-            &mut buffer,
-            &script,
-            &tx
-        ));
+        for name in [
+            "alt-b",
+            "alt-f",
+            "alt-d",
+            "alt-backspace",
+            "ctrl-a",
+            "ctrl-b",
+            "ctrl-e",
+            "ctrl-f",
+            "ctrl-d",
+            "ctrl-h",
+            "ctrl-k",
+            "ctrl-u",
+            "home",
+            "end",
+            "pageup",
+            "pagedown",
+            "ctrl-pageup",
+            "ctrl-pagedown",
+        ] {
+            assert!(
+                check_command_binds(name, &mut buffer, &script, &tx).unwrap(),
+                "{name}"
+            );
+        }
     }
 
     fn get_command_with_last() -> (CommandBuffer, Receiver<Event>) {

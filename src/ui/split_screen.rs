@@ -15,10 +15,13 @@ use crate::{
     tools::printable_chars::PrintableCharsIterator, ui::ansi::*,
 };
 use anyhow::Result;
+use crossterm::{cursor, terminal};
+use crossterm::{
+    style::{Attribute, Color, SetAttribute, SetBackgroundColor as Bg, SetForegroundColor as Fg},
+    terminal::{Clear, ClearType},
+};
 use std::collections::HashSet;
 use std::io::Write;
-use termion::color::{self, Bg, Fg};
-use termion::cursor;
 
 use super::UserInterface;
 
@@ -122,8 +125,8 @@ impl StatusArea {
         write!(
             screen,
             "{}{}",
-            termion::cursor::Goto(1, line as u16),
-            termion::clear::CurrentLine,
+            move_to(1, line as u16),
+            Clear(ClearType::CurrentLine),
         )?;
 
         write!(screen, "{info}")?; // Print separator
@@ -177,7 +180,7 @@ impl UserInterface for SplitScreen {
         let settings = Settings::try_load()?;
 
         // Get params in case screen resized
-        let (width, height) = termion::terminal_size()?;
+        let (width, height) = terminal::size()?;
         if width > 0 && height > 0 {
             self.width = width;
             self.height = height;
@@ -239,8 +242,8 @@ impl UserInterface for SplitScreen {
             write!(
                 self.screen,
                 "{}{}",
-                termion::cursor::Goto(1, self.output_start_line),
-                termion::cursor::Save
+                move_to(1, self.output_start_line),
+                cursor::SavePosition
             )?;
             Ok(())
         } else {
@@ -249,7 +252,7 @@ impl UserInterface for SplitScreen {
     }
 
     fn print_error(&mut self, output: &str) {
-        let line = &format!("{}[!!] {}{}", Fg(color::Red), output, Fg(color::Reset));
+        let line = &format!("{}[!!] {}{}", Fg(Color::DarkRed), output, Fg(Color::Reset));
         self.print_line(line.to_internal_line());
     }
 
@@ -340,15 +343,15 @@ impl UserInterface for SplitScreen {
         write!(
             self.screen,
             "{}{}{}{}{}{}{}{}{}{}",
-            termion::cursor::Save,
-            termion::cursor::Goto(1, self.prompt_line),
-            Fg(termion::color::Reset),
-            Bg(termion::color::Reset),
-            termion::style::Reset,
-            termion::clear::CurrentLine,
+            cursor::SavePosition,
+            move_to(1, self.prompt_line),
+            Fg(Color::Reset),
+            Bg(Color::Reset),
+            SetAttribute(Attribute::Reset),
+            Clear(ClearType::CurrentLine),
             wrap_indicator,
             input,
-            termion::cursor::Restore,
+            cursor::RestorePosition,
             self.goto_prompt(),
         )
         .unwrap();
@@ -361,10 +364,10 @@ impl UserInterface for SplitScreen {
         if let Some(line) = send.print_line() {
             let line = &format!(
                 "{}{}> {}{}",
-                termion::style::Reset,
-                Fg(color::LightYellow),
+                SetAttribute(Attribute::Reset),
+                Fg(Color::Yellow),
                 line,
-                Fg(color::Reset),
+                Fg(Color::Reset),
             );
             for line in wrap_line(
                 line,
@@ -377,7 +380,12 @@ impl UserInterface for SplitScreen {
     }
 
     fn reset(&mut self) -> Result<()> {
-        write!(self.screen, "{}{}", termion::clear::All, ResetScrollRegion)?;
+        write!(
+            self.screen,
+            "{}{}",
+            Clear(ClearType::All),
+            ResetScrollRegion
+        )?;
         Ok(())
     }
 
@@ -411,8 +419,8 @@ impl UserInterface for SplitScreen {
                 write!(
                     self.screen,
                     "{}{}{}",
-                    termion::cursor::Goto(1, line_no),
-                    termion::clear::CurrentLine,
+                    move_to(1, line_no),
+                    Clear(ClearType::CurrentLine),
                     rendered,
                 )?;
             }
@@ -423,7 +431,7 @@ impl UserInterface for SplitScreen {
                 write!(
                     self.screen,
                     "{}\n{}",
-                    termion::cursor::Goto(1, self.output_line),
+                    move_to(1, self.output_line),
                     rendered,
                 )?;
             }
@@ -437,8 +445,8 @@ impl UserInterface for SplitScreen {
             write!(
                 self.screen,
                 "{}{}",
-                termion::cursor::Goto(1, line_no),
-                termion::clear::CurrentLine,
+                move_to(1, line_no),
+                Clear(ClearType::CurrentLine),
             )?;
         }
         // Clear the history buffer as well
@@ -449,7 +457,7 @@ impl UserInterface for SplitScreen {
         write!(
             self.screen,
             "{}{}",
-            termion::cursor::Goto(1, self.output_start_line),
+            move_to(1, self.output_start_line),
             self.goto_prompt(),
         )?;
         Ok(())
@@ -750,7 +758,7 @@ impl UserInterface for SplitScreen {
 
 impl SplitScreen {
     pub fn new(screen: Box<dyn Write>, history: History) -> Result<Self> {
-        let (width, height) = termion::terminal_size()?;
+        let (width, height) = terminal::size()?;
 
         let output_start_line = 2;
         let status_area_height = 1;
@@ -811,7 +819,7 @@ impl SplitScreen {
             write!(
                 self.screen,
                 "{}\r\n{}{}",
-                termion::cursor::Goto(1, self.output_line),
+                move_to(1, self.output_line),
                 &rendered,
                 self.goto_prompt(),
             )
@@ -823,8 +831,8 @@ impl SplitScreen {
         write!(
             self.screen,
             "{}{}{}",
-            termion::cursor::Goto(1, self.mud_prompt_line),
-            termion::clear::CurrentLine,
+            move_to(1, self.mud_prompt_line),
+            Clear(ClearType::CurrentLine),
             self.goto_prompt(),
         )
         .unwrap();
@@ -841,8 +849,8 @@ impl SplitScreen {
             write!(
                 self.screen,
                 "{}{}{}{}",
-                termion::cursor::Goto(1, self.mud_prompt_line),
-                termion::clear::CurrentLine,
+                move_to(1, self.mud_prompt_line),
+                Clear(ClearType::CurrentLine),
                 prompt_line,
                 self.goto_prompt(),
             )
@@ -872,10 +880,7 @@ impl SplitScreen {
     }
 
     fn goto_prompt(&self) -> String {
-        format!(
-            "{}",
-            termion::cursor::Goto(self.cursor_prompt_pos, self.prompt_line),
-        )
+        format!("{}", move_to(self.cursor_prompt_pos, self.prompt_line),)
     }
 
     fn init_scroll(&mut self) -> Result<()> {
@@ -893,10 +898,10 @@ impl SplitScreen {
             write!(
                 self.screen,
                 "{}{}{:━<4$}{}",
-                cursor::Goto(1, scroll_range + self.output_start_line),
-                color::Fg(color::Green),
+                move_to(1, scroll_range + self.output_start_line),
+                Fg(Color::DarkGreen),
                 "━ (scroll) ",
-                color::Fg(color::Reset),
+                Fg(Color::Reset),
                 self.width as usize
             )?;
         } else {
@@ -934,10 +939,10 @@ impl SplitScreen {
                         &rendered,
                         format!(
                             "{}{}$0{}{}",
-                            Fg(color::LightWhite),
-                            Bg(color::Blue),
-                            Bg(color::Reset),
-                            Fg(color::Reset)
+                            Fg(Color::White),
+                            Bg(Color::DarkBlue),
+                            Bg(Color::Reset),
+                            Fg(Color::Reset)
                         ),
                     )
                     .to_string();
@@ -945,8 +950,8 @@ impl SplitScreen {
             write!(
                 self.screen,
                 "{}{}{}",
-                termion::cursor::Goto(1, line_no),
-                termion::clear::CurrentLine,
+                move_to(1, line_no),
+                Clear(ClearType::CurrentLine),
                 rendered,
             )?;
         }

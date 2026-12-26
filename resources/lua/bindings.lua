@@ -35,8 +35,8 @@ blight.bind("ctrl-up", search.find_up)
 blight.bind("ctrl-down", search.find_down)
 
 -- ctrl + pgup/pgdn
-blight.bind("\x1b[5;5~", search.find_last_input)
-blight.bind("\x1b[6;5~", search.find_next_input)
+blight.bind("ctrl-pageup", search.find_last_input)
+blight.bind("ctrl-pagedown", search.find_next_input)
 blight.bind("ctrl-s", function()
     tts:stop()
 end)

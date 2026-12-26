@@ -63,7 +63,7 @@ function mod.search()
         return label .. " → " .. (results[index] or "No match") .. "   [Tab: scope]", utf8.len(label) + 1
     end
 
-    local function handle(key)
+    local function handle(key, paste)
         if key == "esc" or key == "ctrl-c" then
             return nil
         elseif key == "enter" then
@@ -78,6 +78,8 @@ function mod.search()
         else
             if key == "tab" or key == "backtab" then
                 all_worlds = not all_worlds
+            elseif key == "paste" then
+                query = query .. paste
             elseif key == "ctrl-u" then
                 query = ""
             elseif key == "backspace" or key == "ctrl-h" then

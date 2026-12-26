@@ -1,7 +1,11 @@
+use super::ansi::move_to;
 use anyhow::Result;
+use crossterm::{
+    style::{Attribute, Color, SetAttribute, SetBackgroundColor as Bg, SetForegroundColor as Fg},
+    terminal::{Clear, ClearType},
+};
 use std::collections::HashSet;
 use std::io::Write;
-use termion::color::{self, Bg, Fg};
 
 use crate::tabs::TabInfo;
 use crate::tools::printable_chars::PrintableCharsIterator;
@@ -310,9 +314,9 @@ pub(crate) fn draw_bar(
     write!(
         screen,
         "{}{}{}",
-        termion::cursor::Goto(1, line as u16),
-        termion::clear::CurrentLine,
-        Fg(color::Green),
+        move_to(1, line as u16),
+        Clear(ClearType::CurrentLine),
+        Fg(Color::DarkGreen),
     )?;
 
     let trimmed = custom_info.trim();
@@ -322,9 +326,9 @@ pub(crate) fn draw_bar(
             "{} {}{}{}{} ",
             barchar,
             trimmed.get(0..max_bytes).unwrap_or(trimmed),
-            Bg(color::Reset),
-            Fg(color::Reset),
-            Fg(color::Green)
+            Bg(Color::Reset),
+            Fg(Color::Reset),
+            Fg(Color::DarkGreen)
         )
     } else {
         String::new()
@@ -335,7 +339,7 @@ pub(crate) fn draw_bar(
     if remainder > 0 {
         screen.write_all(repeat_char(barchar, remainder).as_bytes())?;
     }
-    write!(screen, "{}", Fg(color::Reset))?;
+    write!(screen, "{}", Fg(Color::Reset))?;
     Ok(())
 }
 
@@ -366,7 +370,12 @@ pub fn format_tabs_segment(tabs: &[TabInfo]) -> (String, usize) {
     let sep = " \u{2502} "; // " │ "
     for (i, tab) in tabs.iter().enumerate() {
         if i > 0 {
-            tabs_styled.push_str(&format!("{}{}{}", Fg(color::Green), sep, Fg(color::Reset)));
+            tabs_styled.push_str(&format!(
+                "{}{}{}",
+                Fg(Color::DarkGreen),
+                sep,
+                Fg(Color::Reset)
+            ));
             tabs_visible_width += sep.chars().count();
         }
         let body = if let Some(sc) = tab.shortcut.as_ref() {
@@ -378,20 +387,20 @@ pub fn format_tabs_segment(tabs: &[TabInfo]) -> (String, usize) {
             let plain = format!("[{body}]");
             let styled = format!(
                 "{}{}{}{}{}",
-                termion::style::Bold,
-                Fg(color::LightGreen),
+                SetAttribute(Attribute::Bold),
+                Fg(Color::Green),
                 plain,
-                Fg(color::Reset),
-                termion::style::Reset,
+                Fg(Color::Reset),
+                SetAttribute(Attribute::Reset),
             );
             (styled, plain)
         } else if tab.unread > 0 {
             let plain = format!("({body}·{})", tab.unread);
-            let styled = format!("{}{}{}", Fg(color::LightYellow), plain, Fg(color::Reset));
+            let styled = format!("{}{}{}", Fg(Color::Yellow), plain, Fg(Color::Reset));
             (styled, plain)
         } else {
             let plain = format!("({body})");
-            let styled = format!("{}{}{}", Fg(color::LightBlack), plain, Fg(color::Reset));
+            let styled = format!("{}{}{}", Fg(Color::DarkGrey), plain, Fg(Color::Reset));
             (styled, plain)
         };
         tabs_styled.push_str(&styled);
@@ -413,10 +422,10 @@ fn render_prefix(prefix: &Option<TopPrefix>, bar_char: char) -> (String, usize) 
             let visible = 3 + p.text.chars().count() + 1;
             let styled = format!(
                 "{}{}{}{} ",
-                Fg(color::Green),
+                Fg(Color::DarkGreen),
                 lead,
                 p.text,
-                Fg(color::Reset)
+                Fg(Color::Reset)
             );
             (styled, visible)
         }
@@ -427,16 +436,16 @@ fn render_prefix(prefix: &Option<TopPrefix>, bar_char: char) -> (String, usize) 
             let visible = 3 + p.text.chars().count() + 2 + 1;
             let styled = format!(
                 "{}{}{}{}{}{}{}{}{}{} ",
-                Fg(color::Green),
+                Fg(Color::DarkGreen),
                 lead,
-                termion::style::Bold,
-                Fg(color::LightWhite),
+                SetAttribute(Attribute::Bold),
+                Fg(Color::White),
                 p.text,
-                Fg(color::Reset),
-                termion::style::Reset,
-                Fg(color::Green),
+                Fg(Color::Reset),
+                SetAttribute(Attribute::Reset),
+                Fg(Color::DarkGreen),
                 trail,
-                Fg(color::Reset),
+                Fg(Color::Reset),
             );
             (styled, visible)
         }
@@ -489,9 +498,9 @@ pub fn render_row(
     write!(
         screen,
         "{}{}{}",
-        termion::cursor::Goto(1, line),
-        termion::clear::CurrentLine,
-        Fg(color::Green),
+        move_to(1, line),
+        Clear(ClearType::CurrentLine),
+        Fg(Color::DarkGreen),
     )?;
 
     let (prefix_styled, prefix_visible_width) = render_prefix(&row.prefix, row.bar_char);
@@ -521,8 +530,8 @@ pub fn render_row(
             screen,
             "{} {}{}{}",
             body_styled,
-            Fg(color::Reset),
-            Fg(color::Green),
+            Fg(Color::Reset),
+            Fg(Color::DarkGreen),
             trail,
         )?;
     } else {
@@ -537,9 +546,9 @@ pub fn render_row(
                 "{} {}{}{}{} ",
                 row.bar_char,
                 visible_text,
-                Bg(color::Reset),
-                Fg(color::Reset),
-                Fg(color::Green),
+                Bg(Color::Reset),
+                Fg(Color::Reset),
+                Fg(Color::DarkGreen),
             )
         } else {
             String::new()
@@ -552,7 +561,7 @@ pub fn render_row(
         }
     }
 
-    write!(screen, "{}", Fg(color::Reset))?;
+    write!(screen, "{}", Fg(Color::Reset))?;
     Ok(())
 }
 

@@ -1,9 +1,10 @@
 use std::io::Write;
 
+use super::ansi::move_to;
 use anyhow::Result;
-use termion::{
-    clear,
-    cursor::{self, Goto},
+use crossterm::{
+    cursor,
+    terminal::{self, Clear, ClearType},
 };
 
 use crate::{
@@ -32,7 +33,7 @@ pub struct ReaderScreen {
 
 impl ReaderScreen {
     pub fn new(screen: Box<dyn Write>, history: History) -> Result<Self> {
-        let (width, height) = termion::terminal_size()?;
+        let (width, height) = terminal::size()?;
         Ok(Self::with_size(screen, history, width, height))
     }
 
@@ -84,11 +85,11 @@ impl ReaderScreen {
             write!(
                 self.screen,
                 "{}{}{}{}{}",
-                cursor::Save,
-                Goto(1, self.output_line),
+                cursor::SavePosition,
+                move_to(1, self.output_line),
                 if new_line { "\n" } else { "" },
                 entry.line(),
-                cursor::Restore,
+                cursor::RestorePosition,
             )
             .unwrap();
         }
@@ -132,10 +133,10 @@ impl ReaderScreen {
         write!(
             self.screen,
             "{}{}{}{}",
-            Goto(1, self.prompt_line),
-            clear::CurrentLine,
+            move_to(1, self.prompt_line),
+            Clear(ClearType::CurrentLine),
             input,
-            Goto(cursor_display_pos as u16 + 1, self.prompt_line)
+            move_to(cursor_display_pos as u16 + 1, self.prompt_line)
         )
         .unwrap();
     }
@@ -145,9 +146,9 @@ impl ReaderScreen {
         write!(
             self.screen,
             "{}{}{}",
-            Goto(start as u16 + 1, self.prompt_line),
+            move_to(start as u16 + 1, self.prompt_line),
             line,
-            Goto(end as u16 + 1, self.prompt_line)
+            move_to(end as u16 + 1, self.prompt_line)
         )
         .unwrap();
     }
@@ -157,8 +158,8 @@ impl ReaderScreen {
         write!(
             self.screen,
             "{}{}",
-            Goto(pos as u16 + 1, self.prompt_line),
-            clear::AfterCursor,
+            move_to(pos as u16 + 1, self.prompt_line),
+            Clear(ClearType::FromCursorDown),
         )
         .unwrap();
     }
@@ -171,14 +172,14 @@ impl ReaderScreen {
             .saturating_sub(start)
             .min(self.output_line as usize);
         let padding = self.output_line as usize - count;
-        write!(self.screen, "{}", cursor::Save)?;
+        write!(self.screen, "{}", cursor::SavePosition)?;
         let mut activity = self.history.activity.lock().unwrap();
         for i in 0..self.output_line as usize {
             write!(
                 self.screen,
                 "{}{}",
-                Goto(1, i as u16 + 1),
-                clear::CurrentLine
+                move_to(1, i as u16 + 1),
+                Clear(ClearType::CurrentLine)
             )?;
             if i >= padding {
                 let line = self.transcript.get(start + i - padding);
@@ -186,7 +187,7 @@ impl ReaderScreen {
                 write!(self.screen, "{}", line.line())?;
             }
         }
-        write!(self.screen, "{}", cursor::Restore)?;
+        write!(self.screen, "{}", cursor::RestorePosition)?;
         Ok(())
     }
 }
@@ -194,7 +195,7 @@ impl ReaderScreen {
 impl UserInterface for ReaderScreen {
     fn setup(&mut self) -> Result<()> {
         self.reset()?;
-        let (width, height) = termion::terminal_size()?;
+        let (width, height) = terminal::size()?;
         if width > 0 && height > 0 {
             self.output_line = height - 1;
             self.prompt_line = height;
@@ -205,7 +206,7 @@ impl UserInterface for ReaderScreen {
                 "{}{}{}",
                 ScrollRegion(1, self.output_line),
                 DisableOriginMode,
-                cursor::Goto(1, self.prompt_line),
+                move_to(1, self.prompt_line),
             )?;
             self.reset_scroll()?;
             if let Some((input, pos)) = self.prompt_input.take() {
@@ -310,7 +311,12 @@ impl UserInterface for ReaderScreen {
     }
 
     fn reset(&mut self) -> Result<()> {
-        write!(self.screen, "{}{}", termion::clear::All, ResetScrollRegion)?;
+        write!(
+            self.screen,
+            "{}{}",
+            Clear(ClearType::All),
+            ResetScrollRegion
+        )?;
         Ok(())
     }
 
@@ -329,8 +335,8 @@ impl UserInterface for ReaderScreen {
             write!(
                 self.screen,
                 "{}{}",
-                cursor::Goto(1, line_no),
-                clear::CurrentLine,
+                move_to(1, line_no),
+                Clear(ClearType::CurrentLine),
             )?;
         }
         // Clear the history buffer
@@ -339,7 +345,7 @@ impl UserInterface for ReaderScreen {
         // Reset scroll state
         self.scroll_data.reset(&self.transcript)?;
         // Reposition cursor
-        write!(self.screen, "{}", cursor::Goto(1, self.prompt_line))?;
+        write!(self.screen, "{}", move_to(1, self.prompt_line))?;
         Ok(())
     }
 

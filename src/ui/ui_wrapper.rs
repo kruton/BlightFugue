@@ -10,19 +10,9 @@ use crate::{
     tts::TTSController,
 };
 
+use super::Terminal;
 use super::{HeadlessScreen, History, ReaderScreen, SplitScreen, UserInterface};
 use anyhow::Result;
-use termion::{input::MouseTerminal, raw::IntoRawMode, screen::IntoAlternateScreen};
-
-/// Creates the io::Write terminal handler we draw to.
-fn create_screen_writer(mouse_support: bool) -> Result<Box<dyn Write>> {
-    let screen = stdout().into_raw_mode()?.into_alternate_screen()?;
-    if mouse_support {
-        Ok(Box::new(MouseTerminal::from(screen)))
-    } else {
-        Ok(Box::new(screen))
-    }
-}
 
 pub struct UiWrapper {
     screen: Box<dyn UserInterface>,
@@ -33,9 +23,10 @@ impl UiWrapper {
     pub fn new(session: &Session) -> Result<Self> {
         let settings = Settings::try_load()?;
         let reader_mode = settings.get(READER_MODE)?;
+        Terminal::mouse_capture(!reader_mode && settings.get(MOUSE_ENABLED)?)?;
         let screen: Box<dyn UserInterface> = if reader_mode {
             Box::new(ReaderScreen::new(
-                create_screen_writer(false)?,
+                Box::new(stdout()),
                 session
                     .active_world_tab_set()
                     .lock()
@@ -44,7 +35,7 @@ impl UiWrapper {
             )?)
         } else {
             Box::new(SplitScreen::new(
-                create_screen_writer(settings.get(MOUSE_ENABLED)?)?,
+                Box::new(stdout()),
                 session
                     .active_world_tab_set()
                     .lock()
@@ -95,6 +86,7 @@ impl UiWrapper {
         reader_mode: bool,
     ) -> Result<Self> {
         let (writer, history) = screen.destroy()?;
+        Terminal::mouse_capture(!reader_mode && Settings::try_load()?.get(MOUSE_ENABLED)?)?;
         let mut screen: Box<dyn UserInterface> = if reader_mode {
             Box::new(ReaderScreen::new(writer, history)?)
         } else {

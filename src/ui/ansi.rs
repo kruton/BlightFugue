@@ -1,4 +1,9 @@
+use crossterm::cursor::MoveTo;
 use std::fmt;
+
+pub(super) fn move_to(column: u16, row: u16) -> MoveTo {
+    MoveTo(column.saturating_sub(1), row.saturating_sub(1))
+}
 
 pub struct ScrollRegion(pub u16, pub u16);
 impl fmt::Display for ScrollRegion {
@@ -24,6 +29,13 @@ impl fmt::Display for DisableOriginMode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn layout_coordinates_are_one_based() {
+        assert_eq!(move_to(1, 1).to_string(), "\x1b[1;1H");
+        assert_eq!(move_to(80, 24).to_string(), "\x1b[24;80H");
+        assert_eq!(move_to(0, 0), move_to(1, 1));
+    }
 
     #[test]
     fn test_scroll_region_display() {

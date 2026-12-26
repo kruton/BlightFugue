@@ -7,7 +7,7 @@ use log::{error, info};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{channel, Receiver, Sender};
-use std::{env, fs, thread, time};
+use std::{env, fs, time};
 pub use tools::register_panic_hook;
 use ui::HelpHandler;
 
@@ -94,21 +94,6 @@ lazy_static! {
     };
     pub static ref MACOS_DEPRECATED_DIR: PathBuf =
         PathBuf::from(expand_tilde("~/Library/Application Support/blightmud").as_ref());
-}
-
-fn register_terminal_resize_listener(session: Session) -> thread::JoinHandle<()> {
-    let mut signals = signal_hook::iterator::Signals::new([signal_hook::consts::SIGWINCH]).unwrap();
-    let main_thread_writer = session.main_writer;
-    thread::Builder::new()
-        .name("signal-thread".to_string())
-        .spawn(move || {
-            for _ in signals.forever() {
-                if let Err(err) = main_thread_writer.send(Event::Redraw) {
-                    error!("Resize listener failed: {}", err);
-                }
-            }
-        })
-        .unwrap()
 }
 
 fn start_logging(log_level: log::LevelFilter, verbose: bool) -> std::io::Result<()> {
@@ -206,7 +191,7 @@ pub fn start(rt: RuntimeConfig) -> Result<()> {
     }
     let reader_mode = settings.get(READER_MODE).unwrap_or(rt.reader_mode);
 
-    let dimensions = termion::terminal_size().unwrap_or((100, 100));
+    let dimensions = crossterm::terminal::size().unwrap_or((100, 100));
     let session = SessionBuilder::new()
         .main_writer(main_writer)
         .timer_writer(timer_writer)
@@ -280,6 +265,7 @@ fn run(main_thread_read: Receiver<Event>, mut session: Session, rt: RuntimeConfi
     let mut player: Option<Player> = None;
     let audio_disabled = rt.integration_test;
 
+    let _terminal = (!rt.headless_mode).then(ui::Terminal::enter).transpose()?;
     let mut screen: Box<dyn UserInterface> = if !rt.headless_mode {
         Box::new(UiWrapper::new(&session)?)
     } else {
@@ -290,8 +276,9 @@ fn run(main_thread_read: Receiver<Event>, mut session: Session, rt: RuntimeConfi
 
     screen.setup()?;
 
-    let _ = spawn_input_thread(session.clone());
-    let _ = register_terminal_resize_listener(session.clone());
+    if !rt.headless_mode {
+        spawn_input_thread(session.clone());
+    }
 
     load_global_scripts(&session.main_writer, &rt)?;
 
@@ -520,7 +507,10 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
             Event::SpeakStop => session.tts_ctrl.lock().unwrap().flush(),
             Event::TTSEvent(event) => session.tts_ctrl.lock().unwrap().handle(event),
             Event::SettingChanged(name, value) => match name.as_str() {
-                READER_MODE => {
+                model::MOUSE_ENABLED if !rt.headless_mode => {
+                    ui::Terminal::mouse_capture(value && !Settings::try_load()?.get(READER_MODE)?)?;
+                }
+                READER_MODE if !rt.headless_mode => {
                     if let Ok(mut lua) = session.lua_script.lock() {
                         lua.set_reader_mode(value);
                     }

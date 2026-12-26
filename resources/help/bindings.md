@@ -1,33 +1,30 @@
 # Bindings
 
-It is possible bind certain key commands in lua script to perform actions when
-pressed. This also include re-binding keys to a setup you are more comfortable
-with rather then the default.
-
-- `Ctrl-<char>` ex. `Ctrl-a, Ctrl-b` but not `Ctrl-PgUp`, there is no distinction for capitalization
-- `Alt-<char>` ex. `Alt-a, Alt-b` but not `Alt-PgUp`, there is distinction for capitalization.
-  For example `Alt-H`, which is basically `Alt-Shift-h`, and `Alt-h` are treated
-  as different bindings.
-- `F1-F12`
-
-You may also bind on escape sequences. For example `\x1b[1;5A` (ctrl-up). When
-unbound, blightmud will echo these commands to the output when pressed. This
-will make it easy for you to find the escape sequence you want to bind.
-
 ***blight.bind(cmd, callback)***
-Is the command to use when creating a binding.
 
-`cmd` has to be in the following format:
-- `Ctrl-{}` where {} is a character, ex. a, b, c, etc.
-- `Alt-{}` where {} is a character, ex. a, b, c, A, B, C, etc.
-- `fn` where n is a number from 1-12
-- Or an escape sequence such as `\x1b[1;5A`
+Bind a named key to a Lua callback. Which combinations are distinct depends
+on your terminal and any terminal multiplexer in use.
+
+- Control letters such as `ctrl-a` and `ctrl-r` are case insensitive.
+- Alt letters are case sensitive. `alt-H` and `alt-h` can run different callbacks.
+- Use names such as `f1`, `up`, `ctrl-left`, `alt-right`, `shift-down`, `home`,
+  `end`, `pageup`, `pagedown`, `backspace`, `delete`, `enter`, `tab`, `backtab`
+  (Shift-Tab), and `esc`.
+
+Crossterm decodes terminal input before it reaches Lua. Arbitrary raw escape
+sequences are not supported as key bindings. Replace `\x1b[5;5~` with
+`ctrl-pageup` and `\x1b[6;5~` with `ctrl-pagedown` in existing scripts.
+
+In terminals with bracketed paste, pasting inserts text at the cursor.
+Line breaks and tabs become spaces. Review the command and press Enter to
+submit it. Terminals without bracketed paste can deliver pasted newlines
+as individual Enter keystrokes.
 
 ```lua
 blight.bind("f1", function ()
     mud.send("kick " .. target)
 end)
-blight.bind("\x1b[1;5D", function ()
+blight.bind("ctrl-left", function ()
     blight.ui("step_word_left")
 end)
 ```
@@ -38,7 +35,8 @@ From a foreground key binding, temporarily display a single line and handle
 keystrokes in Lua. The cursor is a 1-based character position. The editor
 keeps its draft and cursor while the preview is visible.
 
-The handler receives a typed character or a key name such as `enter`, `esc`,
+A bracketed paste calls `handler("paste", text)` once. For other input,
+the handler receives a typed character or a key name such as `enter`, `esc`,
 `backspace`, `tab`, `up`, `down`, or `ctrl-r`. Return new preview text and
 a cursor to continue, a string alone to place it in the editor, or `nil`
 to cancel. Ctrl-G always cancels. Alt bindings remain available for world
@@ -122,8 +120,8 @@ blight.bind("ctrl-up", search.find_up)
 blight.bind("ctrl-down", search.find_down)
 
 -- ctrl + pgup/pgdn
-blight.bind("\x1b[5;5~", search.find_last_input)
-blight.bind("\x1b[6;5~", search.find_next_input)
+blight.bind("ctrl-pageup", search.find_last_input)
+blight.bind("ctrl-pagedown", search.find_next_input)
 blight.bind("ctrl-s", function()
     tts:stop()
 end)

@@ -59,6 +59,7 @@ def exercise(first, second):
     with first.accept()[0] as first_peer:
         first_peer.settimeout(5)
         wait_for(f"[{a} connected]")
+        exercise_terminal_input(first_peer)
         tmux("send-keys", "/connect -b " + b.replace(":", " "), "Enter")
         with second.accept()[0] as peer:
             peer.settimeout(5)
@@ -110,6 +111,32 @@ def exercise(first, second):
             wait_for(f"loaded twice in {b}")
 
 
+def paste(text):
+    tmux("set-buffer", "--", text)
+    tmux("paste-buffer", "-p", "-r")
+
+
+def exercise_terminal_input(peer):
+    for key, binding in (("C-PPage", "ctrl-pageup"), ("C-NPage", "ctrl-pagedown")):
+        tmux("send-keys", key)
+        wait_for("bound " + binding)
+    tmux("send-keys", "say wrong")
+    tmux("send-keys", "-H", "1b", "7f")
+    paste("Café\r\n世界")
+    wait_for("say Café 世界", input_line=True)
+    expect_silence(peer)
+    tmux("send-keys", "Enter")
+    expect_command(peer, "say Café 世界")
+    tmux("send-keys", "C-r")
+    paste("世界")
+    wait_for("[World 1/1] 世界 → say Café 世界")
+    tmux("send-keys", "BTab")
+    wait_for("[Global 1/1] 世界")
+    tmux("send-keys", "Escape")
+    wait_for("say Café 世界", input_line=True)
+    expect_silence(peer)
+
+
 def exercise_recall(first, second):
     tmux("send-keys", "draft", "Left", "C-r")
     wait_for("[World")
@@ -132,8 +159,12 @@ def exercise_reader(a, b, first, second):
     settings = Path(".run/config/settings.ron")
     saved = settings.read_bytes() if settings.exists() else None
     try:
+        tmux("send-keys", "/set mouse_enabled on", "Enter")
+        wait_for("mouse_enabled => on")
+        assert tmux("display-message", "-p", "#{mouse_any_flag}").strip() == "1"
         tmux("send-keys", "/set reader_mode on", "Enter")
         wait_for("reader_mode => on")
+        assert tmux("display-message", "-p", "#{mouse_any_flag}").strip() == "0"
         before_search = tmux("capture-pane", "-p").splitlines()[-1]
         tmux("send-keys", "C-r", "syhlo", "Tab")
         wait_for("[Global 1/1] syhlo")
@@ -166,6 +197,7 @@ def exercise_reader(a, b, first, second):
         tmux("send-keys", "M-Left")
         wait_for("say hello", input_line=True)
         tmux("resize-window", "-x", "120", "-y", "36")
+        wait_for("resized 120x36")
         wait_for("say hello", input_line=True)
         transcript = tmux("capture-pane", "-p")
         for line in ("reader-first-unread", "reader-second-live", "reader-still-live"):
@@ -176,6 +208,7 @@ def exercise_reader(a, b, first, second):
         wait_for(f"[{a} connected]")
         wait_for("reader-first-unread")
         assert "reader-second-live" not in tmux("capture-pane", "-p")
+        assert tmux("display-message", "-p", "#{mouse_any_flag}").strip() == "1"
     finally:
         if saved is None:
             settings.unlink(missing_ok=True)
@@ -187,6 +220,12 @@ if __name__ == "__main__":
     os.chdir(Path(__file__).resolve().parents[1])
     with tempfile.NamedTemporaryFile(suffix=".lua") as script, server() as a, server() as b:
         script.write(b"""
+            blight.on_dimensions_change(function(w, h)
+                print("resized " .. w .. "x" .. h)
+            end)
+            for _, key in ipairs({"ctrl-pageup", "ctrl-pagedown"}) do
+                blight.bind(key, function() print("bound " .. key) end)
+            end
             if store.session_read("loaded") then
                 alias.add("^/probe$", function()
                     print("loaded twice in " .. blight.current_world())
@@ -196,8 +235,16 @@ if __name__ == "__main__":
         """)
         script.flush()
         tmux("new-session", "-d", "-x", "130", "-y", "38",
-             "target/debug/blightmud", "--no-update-check", "-s", script.name)
+             "sh", "-c", """
+                before=$(stty -g)
+                target/debug/blightmud --no-update-check -s "$1" &&
+                    test "$before" = "$(stty -g)" && echo terminal-restored
+                read -r done
+             """, "test-worlds", script.name)
         try:
             exercise(a, b)
+            tmux("send-keys", "/quit", "Enter")
+            wait_for("terminal-restored")
+            assert tmux("display-message", "-p", "#{alternate_on}").strip() == "0"
         finally:
             tmux("kill-server")

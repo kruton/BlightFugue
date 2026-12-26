@@ -804,7 +804,11 @@ impl LuaScript {
         self.exec_lua(&mut || self.state.unset_named_registry_value(INPUT_HANDLER));
     }
 
-    pub(crate) fn input_key(&self, key: &str) -> Option<(String, Option<usize>)> {
+    pub(crate) fn input_key(
+        &self,
+        key: &str,
+        paste: Option<&str>,
+    ) -> Option<(String, Option<usize>)> {
         let result = self
             .with_world(self.displayed_world().as_deref(), || {
                 let Some(handler) = self
@@ -813,7 +817,8 @@ impl LuaScript {
                 else {
                     return Ok(None);
                 };
-                let (text, cursor) = handler.call::<(Option<String>, Option<usize>)>(key)?;
+                let (text, cursor) =
+                    handler.call::<(Option<String>, Option<usize>)>((key, paste))?;
                 Ok(text.map(|text| (text, cursor)))
             })
             .ok()
@@ -2142,7 +2147,7 @@ mod multi_world_tests {
         assert!(
             matches!(&script.get_ui_events()[..], [UiEvent::InputPreview(text, _)] if text.starts_with("[World 1/2] lo → look"))
         );
-        let preview = |key| script.input_key(key).unwrap().0;
+        let preview = |key| script.input_key(key, None).unwrap().0;
         assert!(preview("up").contains("→ hello"));
         assert!(preview("tab").starts_with("[Global 1/3] lo → look"));
         assert!(preview("ctrl-r").contains("→ hello"));
@@ -2155,7 +2160,10 @@ mod multi_world_tests {
         assert!(preview("é").contains("No match"));
         assert!(preview("enter").contains("No match"));
         preview("backspace");
-        assert_eq!(script.input_key("enter"), Some(("hi [Äther]".into(), None)));
+        assert_eq!(
+            script.input_key("enter", None),
+            Some(("hi [Äther]".into(), None))
+        );
         script
             .state
             .load("assert(blight.current_world() == 'a')")
