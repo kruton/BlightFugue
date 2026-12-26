@@ -34,7 +34,7 @@ impl Connection {
     pub fn read(&mut self, len: usize) -> Vec<u8> {
         if let Some(stream) = self.stream.as_mut() {
             let mut buffer = vec![0u8; len];
-            if let Ok(_) = stream.read(&mut buffer) {
+            if stream.read_exact(&mut buffer).is_ok() {
                 buffer
             } else {
                 vec![]

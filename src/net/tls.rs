@@ -301,7 +301,7 @@ mod test_tls {
         {
             debug!("writing message");
             let mut out_writer = tls_stream.output_stream.lock().unwrap();
-            out_writer.write("Hey!!!!".as_ref()).unwrap();
+            out_writer.write_all("Hey!!!!".as_ref()).unwrap();
         }
 
         // Shut down the client and drop the connection so the server reads EOF and stops.
@@ -382,7 +382,7 @@ mod test_tls {
         {
             debug!("writing message");
             let mut out_writer = tls_stream.output_stream.lock().unwrap();
-            out_writer.write("Hey!!!!".as_ref()).unwrap();
+            out_writer.write_all("Hey!!!!".as_ref()).unwrap();
         }
 
         // Shut down the client and drop the connection so the server reads EOF and stops.
