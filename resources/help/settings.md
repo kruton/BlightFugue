@@ -50,6 +50,11 @@ Available settings are:
 - `scroll_lock`         Set scroll position at start of text when showing long help files.
 - `tts_enabled`         Enable tts (only if compiled with TTS).
 - `reader_mode`         Switches to a screen reader friendly TUI. (Does not support `status area`).
+- `widget_mode`         Use the Ratatui screen. See `/help widgets`.
+- `high_contrast`       Use high contrast widget controls and disable transitions.
+- `reduce_motion`       Suppress widget transitions.
+- `animations`          Enable widget transitions when built with the animations feature.
+- `accessibility`       Enable experimental Linux AT-SPI support in widget mode.
 - `hide_topbar`         Toggles the topbar. To customise the content, see `/help top_area`.
 - `tab_indicator_visible` Show the tab indicator at the top when 2+ tabs are configured. See `/help tabs`.
 - `tab_indicator_brand`   When `true` (default), the dedicated tab indicator row is prefixed

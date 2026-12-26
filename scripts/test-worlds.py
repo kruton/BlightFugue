@@ -103,6 +103,7 @@ def exercise(first, second):
             tmux("send-keys", "M-Right")
             wait_for(f"[{b} connected]")
             exercise_reader(a, b, first_peer, peer)
+            exercise_widgets(a, b, first_peer, peer)
             tmux("send-keys", "/lua script.reset()", "Enter")
             wait_for("Done")
             tmux("send-keys", f"/fg {b}", "Enter")
@@ -156,70 +157,130 @@ def exercise_recall(first, second):
 
 
 def exercise_reader(a, b, first, second):
-    settings = Path(".run/config/settings.ron")
-    saved = settings.read_bytes() if settings.exists() else None
-    try:
-        tmux("send-keys", "/set mouse_enabled on", "Enter")
-        wait_for("mouse_enabled => on")
-        assert tmux("display-message", "-p", "#{mouse_any_flag}").strip() == "1"
-        tmux("send-keys", "/set reader_mode on", "Enter")
-        wait_for("reader_mode => on")
-        assert tmux("display-message", "-p", "#{mouse_any_flag}").strip() == "0"
-        before_search = tmux("capture-pane", "-p").splitlines()[-1]
-        tmux("send-keys", "C-r", "syhlo", "Tab")
-        wait_for("[Global 1/1] syhlo")
-        tmux("send-keys", "C-g")
-        wait_for(before_search, input_line=True)
-        second.sendall(b"reader-second-live\r\n")
-        wait_for("reader-second-live")
-        tmux("send-keys", "look north")
-        wait_for("look north", input_line=True)
-        tmux("send-keys", "Left", "Left")
-        first.sendall(b"reader-first-unread\r\n")
-        expect_silence(first, second)
-        assert "reader-first-unread" not in tmux("capture-pane", "-p")
-        tmux("send-keys", "C-r", "Tab")
-        wait_for("[Global 1/1] look north")
-        tmux("send-keys", "M-w")
-        wait_for(f"[World: {a}]")
-        wait_for("reader-first-unread")
-        tmux("send-keys", "say hello")
-        wait_for("say hello", input_line=True)
-        tmux("send-keys", "M-Right")
-        wait_for(f"[World: {b}]")
-        wait_for("look north", input_line=True)
-        second.sendall(b"reader-still-live\r\n")
-        wait_for("reader-still-live")
-        assert tmux("display-message", "-p", "#{cursor_x}").strip() == "8"
-        expect_silence(first, second)
-        tmux("send-keys", "Enter")
-        expect_command(second, "look north")
-        tmux("send-keys", "M-Left")
-        wait_for("say hello", input_line=True)
-        tmux("resize-window", "-x", "120", "-y", "36")
-        wait_for("resized 120x36")
-        wait_for("say hello", input_line=True)
-        transcript = tmux("capture-pane", "-p")
-        for line in ("reader-first-unread", "reader-second-live", "reader-still-live"):
-            assert transcript.count(line) == 1, transcript
-        tmux("send-keys", "Enter")
-        expect_command(first, "say hello")
-        tmux("send-keys", "/set reader_mode off", "Enter")
-        wait_for(f"[{a} connected]")
-        wait_for("reader-first-unread")
-        assert "reader-second-live" not in tmux("capture-pane", "-p")
-        assert tmux("display-message", "-p", "#{mouse_any_flag}").strip() == "1"
-    finally:
-        if saved is None:
-            settings.unlink(missing_ok=True)
-        else:
-            settings.write_bytes(saved)
+    tmux("send-keys", "/set mouse_enabled on", "Enter")
+    wait_for("mouse_enabled => on")
+    assert tmux("display-message", "-p", "#{mouse_any_flag}").strip() == "1"
+    tmux("send-keys", "/set reader_mode on", "Enter")
+    wait_for("reader_mode => on")
+    assert tmux("display-message", "-p", "#{mouse_any_flag}").strip() == "0"
+    before_search = tmux("capture-pane", "-p").splitlines()[-1]
+    tmux("send-keys", "C-r", "syhlo", "Tab")
+    wait_for("[Global 1/1] syhlo")
+    tmux("send-keys", "C-g")
+    wait_for(before_search, input_line=True)
+    second.sendall(b"reader-second-live\r\n")
+    wait_for("reader-second-live")
+    tmux("send-keys", "look north")
+    wait_for("look north", input_line=True)
+    tmux("send-keys", "Left", "Left")
+    first.sendall(b"reader-first-unread\r\n")
+    expect_silence(first, second)
+    assert "reader-first-unread" not in tmux("capture-pane", "-p")
+    tmux("send-keys", "C-r", "Tab")
+    wait_for("[Global 1/1] look north")
+    tmux("send-keys", "M-w")
+    wait_for(f"[World: {a}]")
+    wait_for("reader-first-unread")
+    tmux("send-keys", "say hello")
+    wait_for("say hello", input_line=True)
+    tmux("send-keys", "M-Right")
+    wait_for(f"[World: {b}]")
+    wait_for("look north", input_line=True)
+    second.sendall(b"reader-still-live\r\n")
+    wait_for("reader-still-live")
+    assert tmux("display-message", "-p", "#{cursor_x}").strip() == "8"
+    expect_silence(first, second)
+    tmux("send-keys", "Enter")
+    expect_command(second, "look north")
+    tmux("send-keys", "M-Left")
+    wait_for("say hello", input_line=True)
+    tmux("resize-window", "-x", "120", "-y", "36")
+    wait_for("resized 120x36")
+    wait_for("say hello", input_line=True)
+    transcript = tmux("capture-pane", "-p")
+    for line in ("reader-first-unread", "reader-second-live", "reader-still-live"):
+        assert transcript.count(line) == 1, transcript
+    tmux("send-keys", "Enter")
+    expect_command(first, "say hello")
+    tmux("send-keys", "/set reader_mode off", "Enter")
+    wait_for(f"[{a} connected]")
+    wait_for("reader-first-unread")
+    assert "reader-second-live" not in tmux("capture-pane", "-p")
+    assert tmux("display-message", "-p", "#{mouse_any_flag}").strip() == "1"
+
+
+def exercise_widgets(a, b, first, second):
+    tmux("send-keys", "/set widget_mode on", "Enter")
+    wait_for("BLIGHT")
+    wait_for(f"[{a} connected]")
+    tmux("send-keys", '/lua hp = ui.progress({label="Health", value=72})', "Enter")
+    wait_for("Health  72 / 100")
+    tmux("send-keys", "C-r", "syhlo")
+    wait_for("Command history  World")
+    tmux("send-keys", "Tab")
+    wait_for("Command history  Global")
+    first.sendall(b"live-while-open\r\n")
+    wait_for("live-while-open")
+    wait_for(f"[{a} connected +1]")
+    wait_for("Command history  Global")
+    tmux("send-keys", "Enter")
+    wait_for("› say hello", input_line=True)
+    wait_for(f"[{a} connected]")
+    expect_silence(first, second)
+    tmux("send-keys", "M-Right")
+    wait_for(f"[{b} connected]")
+    assert "Health  72 / 100" not in tmux("capture-pane", "-p")
+    tmux("send-keys", "F4")
+    wait_for("Travel menu")
+    tmux("send-keys", "Down", "Enter")
+    wait_for("› go south", input_line=True)
+    tmux("send-keys", "Enter")
+    expect_command(second, "go south")
+    tmux("send-keys", "/set reduce_motion on", "Enter")
+    wait_for("reduce_motion => on")
+    tmux("send-keys", "/set high_contrast on", "Enter")
+    wait_for("high_contrast => on")
+    tmux("send-keys", "M-Left")
+    wait_for("Health  72 / 100")
+    wait_for("› say hello", input_line=True)
+    tmux("send-keys", "C-r")
+    wait_for("Command history  World")
+    tmux("resize-window", "-x", "72", "-y", "17")
+    wait_for("╰" + "─" * 66 + "╯")
+    wait_for("Command history  World")
+    tmux("send-keys", "C-g")
+    wait_for("resized 72x17")
+    wait_for("› say hello", input_line=True)
+    tmux("send-keys", "Enter")
+    expect_command(first, "say hello")
+    tmux("send-keys", "/set reader_mode on", "Enter")
+    wait_for("reader_mode => on")
+    tmux("send-keys", "F4")
+    wait_for("[Travel menu 1/2]")
+    tmux("send-keys", "C-g", "/set reader_mode off", "Enter")
+    wait_for("Health  72 / 100")
+    tmux("send-keys", "/set widget_mode off", "Enter")
+    wait_for("widget_mode => off")
+    wait_for(f"[{a} connected]")
+    assert "BLIGHT " not in tmux("capture-pane", "-p")
+    tmux("resize-window", "-x", "130", "-y", "38")
 
 
 if __name__ == "__main__":
     os.chdir(Path(__file__).resolve().parents[1])
-    with tempfile.NamedTemporaryFile(suffix=".lua") as script, server() as a, server() as b:
+    with (
+        tempfile.TemporaryDirectory() as root,
+        tempfile.NamedTemporaryFile(suffix=".lua") as script,
+        server() as a,
+        server() as b,
+    ):
+        os.environ["BLIGHTMUD_DEBUG_DIR"] = root
         script.write(b"""
+            blight.bind("f4", function()
+                local menu = ui.list({title="Travel menu", items={"north", "south"}})
+                menu:on_select(function(item) return "go " .. item end)
+                menu:show()
+            end)
             blight.on_dimensions_change(function(w, h)
                 print("resized " .. w .. "x" .. h)
             end)
@@ -237,10 +298,11 @@ if __name__ == "__main__":
         tmux("new-session", "-d", "-x", "130", "-y", "38",
              "sh", "-c", """
                 before=$(stty -g)
-                target/debug/blightmud --no-update-check -s "$1" &&
+                "$2" --no-update-check -s "$1" &&
                     test "$before" = "$(stty -g)" && echo terminal-restored
                 read -r done
-             """, "test-worlds", script.name)
+             """, "test-worlds", script.name,
+             str(Path(os.getenv("CARGO_TARGET_DIR", "target")) / "debug/blightmud"))
         try:
             exercise(a, b)
             tmux("send-keys", "/quit", "Enter")

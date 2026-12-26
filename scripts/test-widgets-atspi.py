@@ -1,0 +1,87 @@
+"""Linux smoke test after cargo build --features accessibility.
+
+Run with /usr/bin/python3 scripts/test-widgets-atspi.py. Requires tmux,
+PyGObject, AT-SPI and dbus-run-session. Uses a temporary debug config.
+"""
+
+import os
+from pathlib import Path
+import runpy
+import subprocess
+import sys
+import tempfile
+import time
+
+
+def exercise():
+    import gi
+
+    gi.require_version("Atspi", "2.0")
+    from gi.repository import Atspi
+
+    subprocess.run([
+        "gdbus", "call", "--session", "--dest", "org.a11y.Bus",
+        "--object-path", "/org/a11y/bus", "--method",
+        "org.freedesktop.DBus.Properties.Set", "org.a11y.Status", "IsEnabled", "<true>",
+    ], check=True)
+    Atspi.init()
+    desktop = Atspi.get_desktop(0)
+
+    def descendants(root):
+        for index in range(root.get_child_count()):
+            child = root.get_child_at_index(index)
+            if child:
+                yield child
+                yield from descendants(child)
+
+    def find(name):
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            desktop.clear_cache()
+            for node in descendants(desktop):
+                if node.get_name() == name:
+                    return node
+            time.sleep(0.05)
+        raise AssertionError(f"Missing accessible node {name!r}")
+
+    os.chdir(Path(__file__).resolve().parents[1])
+    helpers = runpy.run_path("scripts/test-worlds.py")
+    tmux, wait_for = helpers["tmux"], helpers["wait_for"]
+    binary = Path(os.environ.get("CARGO_TARGET_DIR", "target")) / "debug/blightmud"
+    tmux("new-session", "-d", "-x", "100", "-y", "28", str(binary), "--no-update-check")
+    try:
+        wait_for("[console]")
+        tmux("send-keys", "/set widget_mode on", "Enter")
+        wait_for("BLIGHT")
+        tmux("send-keys", "/set accessibility on", "Enter")
+        wait_for("accessibility => on")
+        assert find("Command").get_state_set().contains(Atspi.StateType.FOCUSED)
+        tmux("send-keys", '/lua hp=ui.progress({label="Health",value=72})', "Enter")
+        wait_for("Health  72 / 100")
+        assert find("Health").get_current_value() == 72
+        tmux("send-keys", "C-r", "widget_mode")
+        wait_for("Command history")
+        option = find("/set widget_mode on")
+        assert option.get_state_set().contains(Atspi.StateType.FOCUSED)
+        assert option.do_action(0)
+        wait_for("› /set widget_mode on", input_line=True)
+        assert find("Command").get_state_set().contains(Atspi.StateType.FOCUSED)
+    finally:
+        tmux("kill-server")
+
+
+if __name__ == "__main__":
+    if os.environ.get("BLIGHTMUD_PRIVATE_BUS") == "1":
+        with tempfile.TemporaryDirectory() as root:
+            os.environ["BLIGHTMUD_DEBUG_DIR"] = root
+            exercise()
+    else:
+        env = dict(os.environ, GSETTINGS_BACKEND="memory", BLIGHTMUD_PRIVATE_BUS="1")
+        for key in ("DISPLAY", "WAYLAND_DISPLAY", "AT_SPI_BUS_ADDRESS"):
+            env.pop(key, None)
+        subprocess.run([
+            "dbus-run-session", "--", "sh", "-ec",
+            '/usr/libexec/at-spi-bus-launcher & sleep 0.5; '
+            '/usr/libexec/at-spi2-registryd & sleep 0.5; exec "$@"',
+            "atspi-test", sys.executable, __file__,
+        ], env=env, check=True)

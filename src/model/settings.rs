@@ -30,7 +30,18 @@ pub const TAB_INDICATOR_VISIBLE: &str = "tab_indicator_visible";
 pub const TAB_INDICATOR_BRAND: &str = "tab_indicator_brand";
 pub const TAB_INDICATOR_INLINE: &str = "tab_indicator_inline";
 
-pub const SETTINGS: [&str; 18] = [
+pub const WIDGET_MODE: &str = "widget_mode";
+pub const ANIMATIONS: &str = "animations";
+pub const REDUCE_MOTION: &str = "reduce_motion";
+pub const HIGH_CONTRAST: &str = "high_contrast";
+pub const ACCESSIBILITY: &str = "accessibility";
+
+pub const SETTINGS: [&str; 23] = [
+    WIDGET_MODE,
+    ANIMATIONS,
+    REDUCE_MOTION,
+    HIGH_CONTRAST,
+    ACCESSIBILITY,
     LOGGING_ENABLED,
     TTS_ENABLED,
     MOUSE_ENABLED,
@@ -91,6 +102,11 @@ impl Default for Settings {
         settings.insert(TAB_INDICATOR_VISIBLE.to_string(), true);
         settings.insert(TAB_INDICATOR_BRAND.to_string(), true);
         settings.insert(TAB_INDICATOR_INLINE.to_string(), false);
+        settings.insert(WIDGET_MODE.into(), false);
+        settings.insert(ANIMATIONS.into(), true);
+        settings.insert(REDUCE_MOTION.into(), false);
+        settings.insert(HIGH_CONTRAST.into(), false);
+        settings.insert(ACCESSIBILITY.into(), false);
         Self { settings }
     }
 }

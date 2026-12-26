@@ -157,6 +157,7 @@ pub enum Event {
     TabCommand(TabCommand),
     UserInputBuffer(String, usize),
     RefreshInput,
+    WidgetProgress(String, Option<crate::ui::widget::Gauge>),
     UserInputCursor(usize),
     FSEvent(FSEvent),
     FSMonitor(String),
@@ -463,6 +464,12 @@ impl EventHandler {
     }
 
     pub fn reload_world(&mut self, name: &str, screen: &mut Box<dyn UserInterface>) -> Result {
+        if self.session.active_world_name() == name {
+            let mut buffer = self.session.command_buffer.lock().unwrap();
+            buffer.cancel_preview();
+            let (input, pos) = buffer.display_input();
+            screen.print_prompt_input(&input, pos);
+        }
         let path = {
             let worlds = self.session.world_manager.lock().unwrap();
             worlds

@@ -247,6 +247,7 @@ fn load_files() -> HashMap<&'static str, &'static str> {
         "prompt" => "prompt.md",
         "prompt_mask" => "prompt_mask.md",
         "history" => "history.md",
+        "widgets" => "widgets.md",
         "script_example" => "scripte_example.md",
         "tags" => "tags.md",
         "tabs" => "tabs.md",

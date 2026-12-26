@@ -51,6 +51,7 @@ Available topics:
 - tts
 - ttype
 - welcome
+- widgets
 - worlds
 
 Helpfiles can also be viewed [online](https://github.com/Blightmud/Blightmud/tree/master/resources/help)

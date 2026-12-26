@@ -17,7 +17,11 @@ pub enum UiEvent {
     ScrollTop,
     ScrollBottom,
     Complete,
-    InputPreview(String, usize),
+    InputPreview(
+        String,
+        usize,
+        Option<std::sync::Arc<crate::ui::widget::Picker>>,
+    ),
     Unknown(String),
 }
 

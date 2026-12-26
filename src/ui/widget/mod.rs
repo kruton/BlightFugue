@@ -1,0 +1,133 @@
+use super::{history::History, scroll_data::ScrollData, top_area::TopArea};
+use crate::model::{Line, Settings};
+use crate::tabs::TabInfo;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
+
+mod render;
+mod screen;
+pub use screen::WidgetScreen;
+#[cfg(all(feature = "accessibility", target_os = "linux"))]
+mod accessibility;
+#[cfg(test)]
+mod tests;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Picker {
+    pub title: String,
+    pub scope: String,
+    pub query: String,
+    pub items: Vec<String>,
+    pub selected: Option<usize>,
+    pub help: String,
+}
+
+impl mlua::FromLua for Picker {
+    fn from_lua(value: mlua::Value, lua: &mlua::Lua) -> mlua::Result<Self> {
+        let table = mlua::Table::from_lua(value, lua)?;
+        let items: Vec<String> = table.get("items")?;
+        let selected = table
+            .get::<usize>("selected")?
+            .checked_sub(1)
+            .filter(|&i| i < items.len());
+        Ok(Self {
+            title: table.get("title")?,
+            query: table.get("query")?,
+            scope: table.get("scope")?,
+            help: table.get("help")?,
+            items,
+            selected,
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Gauge {
+    pub value: u32,
+    pub maximum: u32,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Focus {
+    Command,
+    Filter,
+    Option(usize),
+}
+
+#[derive(Clone, Default)]
+struct Options {
+    animations: bool,
+    reduce_motion: bool,
+    high_contrast: bool,
+    hide_topbar: bool,
+    tabs: bool,
+    #[cfg(all(feature = "accessibility", target_os = "linux"))]
+    accessibility: bool,
+}
+impl Options {
+    fn read(settings: &Settings) -> anyhow::Result<Self> {
+        use crate::model::*;
+        Ok(Self {
+            animations: settings.get(ANIMATIONS)?,
+            reduce_motion: settings.get(REDUCE_MOTION)?,
+            high_contrast: settings.get(HIGH_CONTRAST)?,
+            hide_topbar: settings.get(HIDE_TOPBAR)?,
+            tabs: settings.get(TAB_INDICATOR_VISIBLE)?,
+            #[cfg(all(feature = "accessibility", target_os = "linux"))]
+            accessibility: settings.get(ACCESSIBILITY)?,
+        })
+    }
+    fn motion(&self) -> bool {
+        cfg!(feature = "animations")
+            && self.animations
+            && !self.reduce_motion
+            && !self.high_contrast
+    }
+}
+
+struct Model {
+    options: Options,
+    history: History,
+    scroll: ScrollData,
+    input: (String, usize),
+    prompt: Line,
+    picker: Option<Arc<Picker>>,
+    gauges: BTreeMap<String, Gauge>,
+    worlds: String,
+    host: String,
+    tags: BTreeSet<String>,
+    show_tags: bool,
+    tabs: Vec<TabInfo>,
+    top: TopArea,
+    status: Vec<Option<String>>,
+}
+
+impl Model {
+    fn new(history: History, options: Options) -> Self {
+        Self {
+            options,
+            history,
+            scroll: ScrollData::new(),
+            input: Default::default(),
+            prompt: Line::from(""),
+            picker: None,
+            gauges: BTreeMap::new(),
+            worlds: String::new(),
+            host: String::new(),
+            tags: BTreeSet::new(),
+            show_tags: false,
+            tabs: Vec::new(),
+            top: TopArea::new_default(),
+            status: vec![None],
+        }
+    }
+
+    fn focus(&self) -> Focus {
+        match &self.picker {
+            None => Focus::Command,
+            Some(picker) => picker.selected.map_or(Focus::Filter, Focus::Option),
+        }
+    }
+}

@@ -49,6 +49,13 @@ const XDG_DATA_DIR: &str = "~/.local/share/blightmud";
 #[cfg(all(not(test), not(debug_assertions)))]
 const XDG_CONFIG_DIR: &str = "~/.config/blightmud";
 
+#[cfg(all(not(test), debug_assertions))]
+fn debug_dir() -> PathBuf {
+    std::env::var_os("BLIGHTMUD_DEBUG_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".run"))
+}
+
 lazy_static! {
     pub static ref DATA_DIR: PathBuf = {
         #[cfg(all(not(test), not(debug_assertions)))]
@@ -69,7 +76,7 @@ lazy_static! {
         }
 
         #[cfg(all(not(test), debug_assertions))]
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".run/data")
+        debug_dir().join("data")
     };
     pub static ref CONFIG_DIR: PathBuf = {
         #[cfg(all(not(test), not(debug_assertions)))]
@@ -90,7 +97,7 @@ lazy_static! {
         }
 
         #[cfg(all(not(test), debug_assertions))]
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".run/config")
+        debug_dir().join("config")
     };
     pub static ref MACOS_DEPRECATED_DIR: PathBuf =
         PathBuf::from(expand_tilde("~/Library/Application Support/blightmud").as_ref());
@@ -313,7 +320,21 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
     let mut last_activity = String::new();
     let mut quit_pending = false;
     let mut quit_error: Option<String> = None;
-    while let Ok(event) = main_thread_read.recv() {
+    loop {
+        let event = if let Some(delay) = screen.wake_after() {
+            match main_thread_read.recv_timeout(delay) {
+                Ok(event) => event,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                    screen.tick(&session)?;
+                    continue;
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        } else if let Ok(event) = main_thread_read.recv() {
+            event
+        } else {
+            break;
+        };
         let Some((event, mut origin)) = session.unwrap_event(event) else {
             continue;
         };
@@ -370,7 +391,8 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
             }
         }
         if event_handler.handle_ui_event(&event, &mut screen)? {
-            screen.flush();
+            screen.prepare_frame(&session);
+            screen.refresh(&session)?;
             continue;
         }
         match event {
@@ -417,6 +439,17 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
                         {
                             world.draft = Some(draft);
                         }
+                    }
+                }
+            }
+            Event::WidgetProgress(label, gauge) => {
+                let mut worlds = session.world_manager.lock().unwrap();
+                let name = origin.as_ref().unwrap_or(&worlds.active_world).clone();
+                if let Some(world) = worlds.worlds.get_mut(&name) {
+                    if let Some(gauge) = gauge {
+                        world.gauges.insert(label, gauge);
+                    } else {
+                        world.gauges.remove(&label);
                     }
                 }
             }
@@ -510,12 +543,38 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
                 model::MOUSE_ENABLED if !rt.headless_mode => {
                     ui::Terminal::mouse_capture(value && !Settings::try_load()?.get(READER_MODE)?)?;
                 }
-                READER_MODE if !rt.headless_mode => {
-                    if let Ok(mut lua) = session.lua_script.lock() {
-                        lua.set_reader_mode(value);
+                model::WIDGET_MODE | READER_MODE if !rt.headless_mode => {
+                    let reader_mode = Settings::try_load()?.get(READER_MODE)?;
+                    if name == model::WIDGET_MODE && reader_mode {
+                        continue;
                     }
-                    screen = Box::new(UiWrapper::new_from(screen, &session, value)?);
+                    if let Ok(mut lua) = session.lua_script.lock() {
+                        lua.set_reader_mode(reader_mode);
+                    }
+                    screen = Box::new(UiWrapper::new_from(screen, &session)?);
                     last_activity.clear();
+                }
+                model::ANIMATIONS
+                | model::REDUCE_MOTION
+                | model::HIGH_CONTRAST
+                | model::ACCESSIBILITY => {
+                    if name == model::ACCESSIBILITY
+                        && value
+                        && !cfg!(all(feature = "accessibility", target_os = "linux"))
+                    {
+                        screen.print_info(
+                            "AT-SPI requires a Linux build with --features accessibility",
+                        );
+                    }
+                    if name == model::ANIMATIONS && value && !cfg!(feature = "animations") {
+                        screen.print_info("Effects require a build with --features animations");
+                    }
+                    if !rt.headless_mode
+                        && Settings::try_load()?.get(model::WIDGET_MODE)?
+                        && !Settings::try_load()?.get(READER_MODE)?
+                    {
+                        screen.setup()?;
+                    }
                 }
                 HIDE_TOPBAR
                 | SCROLL_SPLIT
@@ -718,11 +777,13 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
                 }
             }
             Event::ResetScript => {
+                session.command_buffer.lock().unwrap().cancel_preview();
                 session.lua_script.lock().unwrap().set_event_world(None);
                 {
                     let mut worlds = session.world_manager.lock().unwrap();
                     for world in worlds.worlds.values_mut() {
                         world.scope_epoch += 1;
+                        world.gauges.clear();
                     }
                 }
                 info!("Clearing scripts");
@@ -819,7 +880,8 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
                     && !quit_pending
                 {
                     screen.print_info("Confirm quit with ctrl-c");
-                    screen.flush();
+                    screen.prepare_frame(&session);
+                    screen.refresh(&session)?;
                     quit_pending = true;
                     spawn_quit_confirm_timeout_thread(
                         session.main_writer.clone(),
@@ -837,19 +899,22 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
                 quit_pending = false;
             }
         };
+        screen.prepare_frame(&session);
         let activity = event_handler.activity_summary();
         if activity != last_activity {
             screen.set_world_indicator(activity.clone())?;
             last_activity = activity;
         }
-        screen.flush();
+        screen.refresh(&session)?;
     }
     if let Ok(lua) = session.lua_script.lock() {
         lua.on_quit();
         lua.get_output_lines().iter().for_each(|l| {
             screen.print_output(l);
         });
-        screen.flush();
+        drop(lua);
+        screen.prepare_frame(&session);
+        screen.refresh(&session)?;
     }
     screen.reset()?;
     session.close()?;

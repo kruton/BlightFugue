@@ -238,6 +238,7 @@ fn create_lua_state(builder: LuaScriptBuilder, store: Option<Store>, next_timer_
             "trigger.lua",
             "alias.lua",
             "search.lua",
+            "ui.lua",
             "history.lua",
             "gmcp.lua",
             "msdp.lua",
@@ -518,6 +519,7 @@ impl LuaScript {
         if let Some(wm) = backend.writer.world_manager.as_ref() {
             if let Some(world) = wm.lock().unwrap().worlds.get_mut(world) {
                 world.scope_epoch += 1;
+                world.gauges.clear();
             }
         }
         let scope: mlua::Table = self.state.globals().get("_scope")?;
@@ -808,7 +810,11 @@ impl LuaScript {
         &self,
         key: &str,
         paste: Option<&str>,
-    ) -> Option<(String, Option<usize>)> {
+    ) -> Option<(
+        String,
+        Option<usize>,
+        Option<Arc<crate::ui::widget::Picker>>,
+    )> {
         let result = self
             .with_world(self.displayed_world().as_deref(), || {
                 let Some(handler) = self
@@ -817,13 +823,16 @@ impl LuaScript {
                 else {
                     return Ok(None);
                 };
-                let (text, cursor) =
-                    handler.call::<(Option<String>, Option<usize>)>((key, paste))?;
-                Ok(text.map(|text| (text, cursor)))
+                let (text, cursor, picker) = handler.call::<(
+                    Option<String>,
+                    Option<usize>,
+                    Option<crate::ui::widget::Picker>,
+                )>((key, paste))?;
+                Ok(text.map(|text| (text, cursor, picker.map(Arc::new))))
             })
             .ok()
             .flatten();
-        if !matches!(result, Some((_, Some(_)))) {
+        if !matches!(result, Some((_, Some(_), _))) {
             self.clear_input_handler();
         }
         result
@@ -2125,6 +2134,71 @@ mod multi_world_tests {
     }
 
     #[test]
+    fn progress_updates_follow_the_callback_world_and_announce_threshold_crossings() {
+        let (session, reader) = session();
+        let script = session.lua_script.lock().unwrap();
+        session.world_manager.lock().unwrap().active_world = "b".into();
+        eval(
+            &script,
+            Some("a"),
+            r#"
+            local hp = ui.progress({label="Health", value=90,
+                accessibility={announce_below=25}})
+            hp:set(24)
+            hp:set(23)
+            hp:set(25)
+            hp:set(12)
+            assert(not pcall(function() hp:set(101) end))
+            hp:close()
+        "#,
+        );
+        let mut values = Vec::new();
+        for event in reader.try_iter() {
+            if let Some((Event::WidgetProgress(label, gauge), origin)) = session.unwrap_event(event)
+            {
+                assert_eq!(origin.as_deref(), Some("a"));
+                assert_eq!(label, "Health");
+                values.push(gauge.map(|g| g.value));
+            }
+        }
+        assert_eq!(
+            values,
+            [Some(90), Some(24), Some(23), Some(25), Some(12), None]
+        );
+        let lines = script.get_output_lines();
+        assert_eq!(lines.len(), 2);
+        assert!(lines[0].clean_line().contains("Health low: 24/100"));
+        assert!(lines[1].clean_line().contains("Health low: 12/100"));
+    }
+
+    #[test]
+    fn list_focus_and_activation_run_in_the_displayed_world() {
+        let (session, _reader) = session();
+        let mut script = session.lua_script.lock().unwrap();
+        session.world_manager.lock().unwrap().active_world = "b".into();
+        eval(
+            &script,
+            None,
+            r#"
+            blight.bind("f4", function()
+                local list = ui.list({items={"north", "south"}})
+                list:on_select(function(item) return blight.current_world() .. " " .. item end)
+                list:show()
+            end)
+        "#,
+        );
+        script.set_event_world(Some("a"));
+        assert!(script.check_bindings("f4"));
+        let (_, _, picker) = script.input_key("focus", Some("2")).unwrap();
+        assert_eq!(picker.unwrap().selected, Some(1));
+        assert_eq!(
+            script.input_key("select", Some("2")),
+            Some(("b south".into(), None, None))
+        );
+        assert_eq!(script.input_key("enter", None), None);
+    }
+
+    #[test]
     fn recall_filters_foreground_and_global_history_without_changing_context() {
         let (session, _reader) = session();
         let mut script = session.lua_script.lock().unwrap();
@@ -2145,7 +2219,7 @@ mod multi_world_tests {
         script.set_prompt_content("lo".into(), 2);
         assert!(script.check_bindings("ctrl-r"));
         assert!(
-            matches!(&script.get_ui_events()[..], [UiEvent::InputPreview(text, _)] if text.starts_with("[World 1/2] lo → look"))
+            matches!(&script.get_ui_events()[..], [UiEvent::InputPreview(text, _, Some(picker))] if picker.selected == Some(0) && picker.items == ["look", "hello"] && text.starts_with("[World 1/2] lo → look"))
         );
         let preview = |key| script.input_key(key, None).unwrap().0;
         assert!(preview("up").contains("→ hello"));
@@ -2162,7 +2236,7 @@ mod multi_world_tests {
         preview("backspace");
         assert_eq!(
             script.input_key("enter", None),
-            Some(("hi [Äther]".into(), None))
+            Some(("hi [Äther]".into(), None, None))
         );
         script
             .state

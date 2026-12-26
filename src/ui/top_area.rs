@@ -137,7 +137,6 @@ impl TopArea {
         }
     }
 
-    #[cfg(test)]
     pub fn rows(&self) -> &[TopRow] {
         &self.rows
     }

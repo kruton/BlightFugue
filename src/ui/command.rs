@@ -50,6 +50,7 @@ pub struct CommandBuffer {
     completion_tree: CompletionTree,
     completion: CompletionStepData,
     preview: Option<(String, usize)>,
+    pub(crate) picker: Option<Arc<super::widget::Picker>>,
     prompt_mask: PromptMask,
     submitted: Option<(String, usize, PromptMask)>,
     script: std::sync::Weak<Mutex<LuaScript>>,
@@ -85,6 +86,7 @@ impl CommandBuffer {
             completion_tree: completion,
             completion: CompletionStepData::default(),
             preview: None,
+            picker: None,
             prompt_mask: PromptMask::new(),
             submitted: None,
             script,
@@ -109,7 +111,8 @@ impl CommandBuffer {
             UiEvent::DeleteWordLeft => self.delete_word_left(),
             UiEvent::DeleteWordRight => self.delete_word_right(),
             UiEvent::Complete => self.complete_in(world),
-            UiEvent::InputPreview(text, cursor) => {
+            UiEvent::InputPreview(text, cursor, picker) => {
+                self.picker = picker;
                 let pos = cursor.saturating_sub(1).min(text.chars().count());
                 self.preview = Some((text.replace(char::is_control, " "), pos));
             }
@@ -131,6 +134,7 @@ impl CommandBuffer {
     }
 
     pub(crate) fn cancel_preview(&mut self) {
+        self.picker = None;
         if self.preview.take().is_some() {
             if let Some(script) = self.script.upgrade() {
                 script.lock().unwrap().clear_input_handler();
@@ -140,7 +144,19 @@ impl CommandBuffer {
 
     fn preview_key(&mut self, key: &Input, script: &Arc<Mutex<LuaScript>>) -> Option<Event> {
         self.preview.as_ref()?;
+        #[cfg(all(feature = "accessibility", target_os = "linux"))]
+        let target;
         let (name, paste) = match key {
+            #[cfg(all(feature = "accessibility", target_os = "linux"))]
+            Input::PickerAction {
+                index, activate, ..
+            } => {
+                target = (index + 1).to_string();
+                (
+                    if *activate { "select" } else { "focus" }.to_string(),
+                    Some(target.as_str()),
+                )
+            }
             Input::Char(c) => (c.to_string(), None),
             Input::Paste(text) => ("paste".into(), Some(text.as_str())),
             Input::Key(name) if name == "ctrl-g" => {
@@ -153,17 +169,20 @@ impl CommandBuffer {
         };
         let response = script.lock().unwrap().input_key(&name, paste);
         match response {
-            Some((text, Some(cursor))) => {
-                self.apply_ui_event(UiEvent::InputPreview(text, cursor), None)
+            Some((text, Some(cursor), picker)) => {
+                self.apply_ui_event(UiEvent::InputPreview(text, cursor, picker), None)
             }
-            Some((text, None)) => {
+            Some((text, None, _)) => {
                 self.preview = None;
                 self.completion.clear();
                 self.last_buffer.clear();
                 self.set(text);
                 return Some(Event::UserInputBuffer(self.get_buffer(), self.get_pos()));
             }
-            None => self.preview = None,
+            None => {
+                self.preview = None;
+                self.picker = None;
+            }
         }
         Some(Event::RefreshInput)
     }
@@ -475,6 +494,7 @@ fn edit_input(
     let writer = &session.main_writer;
     let script = &session.lua_script;
     if let Some(event) = buffer.preview_key(&input, script) {
+        handle_script_ui_io(buffer, script, writer)?;
         return Ok(Some(event));
     }
 
@@ -540,13 +560,23 @@ fn edit_input(
     }
 }
 
-fn handle_input(session: &Session, input: Input) -> anyhow::Result<()> {
+pub(super) fn handle_input(session: &Session, input: Input) -> anyhow::Result<()> {
     let event = match input {
         Input::Resize => Event::Redraw,
         Input::ScrollUp => Event::ScrollUp,
         Input::ScrollDown => Event::ScrollDown,
         _ => {
             let mut buffer = session.command_buffer.lock().unwrap();
+            #[cfg(all(feature = "accessibility", target_os = "linux"))]
+            if let Input::PickerAction { picker, .. } = &input {
+                if !buffer
+                    .picker
+                    .as_ref()
+                    .is_some_and(|active| Arc::ptr_eq(active, picker))
+                {
+                    return Ok(());
+                }
+            }
             let Some(event) = edit_input(session, &mut buffer, input)? else {
                 return Ok(());
             };

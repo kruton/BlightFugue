@@ -5,6 +5,12 @@ pub(super) enum Input {
     Char(char),
     Key(String),
     Paste(String),
+    #[cfg(all(feature = "accessibility", target_os = "linux"))]
+    PickerAction {
+        picker: std::sync::Arc<super::widget::Picker>,
+        index: usize,
+        activate: bool,
+    },
     Resize,
     ScrollUp,
     ScrollDown,

@@ -1,0 +1,91 @@
+use super::*;
+use ratatui::backend::TestBackend;
+
+pub(super) fn sample() -> Arc<Picker> {
+    Arc::new(Picker {
+        title: "History".into(),
+        scope: "Global".into(),
+        query: "ca".into(),
+        items: vec!["cast".into(), "cancel".into()],
+        selected: Some(1),
+        help: "Tab scope".into(),
+    })
+}
+
+#[test]
+fn opening_a_picker_moves_focus_without_touching_the_draft() {
+    let mut model = Model::new(History::for_tab(1), Options::default());
+    model.input = ("draft".into(), 2);
+    assert_eq!(model.focus(), Focus::Command);
+    model.picker = Some(sample());
+    assert_eq!(model.focus(), Focus::Option(1));
+    let mut terminal = ratatui::Terminal::new(TestBackend::new(80, 24)).unwrap();
+    terminal
+        .draw(|frame| {
+            model.draw(frame);
+        })
+        .unwrap();
+    let text = format!("{}", terminal.backend());
+    for label in ["History", "Global", "cast", "cancel"] {
+        assert!(text.contains(label), "{text}");
+    }
+    model.picker = None;
+    assert_eq!(model.focus(), Focus::Command);
+    assert_eq!(model.input, ("draft".into(), 2));
+}
+
+#[test]
+fn tiny_frames_and_empty_results_are_safe() {
+    let mut model = Model::new(History::for_tab(1), Options::default());
+    model.picker = Some(Arc::new(Picker {
+        items: vec![],
+        selected: None,
+        ..(*sample()).clone()
+    }));
+    assert_eq!(model.focus(), Focus::Filter);
+    for (width, height) in [(1, 1), (10, 4), (22, 9), (80, 25)] {
+        let mut terminal = ratatui::Terminal::new(TestBackend::new(width, height)).unwrap();
+        terminal
+            .draw(|frame| {
+                model.draw(frame);
+            })
+            .unwrap();
+    }
+}
+
+#[test]
+fn reduced_motion_overrides_effects() {
+    let options = Options {
+        animations: true,
+        reduce_motion: true,
+        ..Default::default()
+    };
+    assert!(!options.motion());
+}
+
+#[test]
+fn activity_counts_only_clear_for_visible_output_outside_the_popup() {
+    let mut model = Model::new(History::for_tab(1), Options::default());
+    for n in 0..12 {
+        let line = Line::from(n.to_string());
+        model
+            .history
+            .activity
+            .lock()
+            .unwrap()
+            .pending
+            .insert(line.id);
+        model.history.append_line(line);
+    }
+    let size = ratatui::layout::Size::new(80, 10);
+    model.picker = Some(sample());
+    model.mark_visible_read(size);
+    assert_eq!(model.history.unread(), 12);
+    model.picker = None;
+    model.mark_visible_read(size);
+    assert_eq!(model.history.unread(), 6);
+    model.scroll.active = true;
+    model.scroll.pos = 0;
+    model.mark_visible_read(size);
+    assert_eq!(model.history.unread(), 0);
+}

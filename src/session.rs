@@ -71,6 +71,7 @@ pub struct World {
     pub connecting: bool,
     pub close_requested: bool,
     pub unread_prompt: bool,
+    pub gauges: std::collections::BTreeMap<String, crate::ui::widget::Gauge>,
     pub status_lines: Vec<Option<String>>,
 }
 
@@ -111,6 +112,7 @@ impl World {
             connecting: false,
             close_requested: false,
             unread_prompt: false,
+            gauges: Default::default(),
             status_lines: Vec::new(),
         }
     }

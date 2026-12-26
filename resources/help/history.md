@@ -13,7 +13,7 @@ query. Characters match in order, ignoring case, so `lknr` finds `look north`.
 - **Esc**, **Ctrl-G**, or **Ctrl-C** cancels and restores the draft and cursor.
   Switching worlds also ends the search.
 
-The input line shows the scope, match number, query, and selected command.
+The WidgetScreen popup or one-line preview shows the scope, match number, query, and selected command.
 Each command appears once, most recent first. Both scopes use the existing
 100-command histories. Outside search, Up and Down stay local to the world.
 

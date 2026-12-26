@@ -246,10 +246,11 @@ function BlightLib.bind(key, callback, options) end
 
 ---Starts a temporary input preview from a foreground key binding.
 ---Return text and cursor to continue, just text to accept, or nil to cancel.
----@param handler fun(key: string, paste?: string): string?, integer?
+---@param handler fun(key: string, data?: string): string?, integer?, PickerView?
 ---@param text string
 ---@param cursor integer 1-based character position
-function BlightLib.capture_input(handler, text, cursor) end
+---@param picker? PickerView
+function BlightLib.capture_input(handler, text, cursor, picker) end
 
 ---Removes the binding for the given key sequence.
 ---@param key string
@@ -786,7 +787,8 @@ SettingsLib = {}
 ---Known settings: `logging_enabled`, `log_timestamps`, `mouse_enabled`, `save_history`,
 ---`command_search`, `smart_history`, `confirm_quit`, `scroll_split`,
 ---`scroll_lock`, `tts_enabled`, `reader_mode`, `hide_topbar`,
----`echo_input`, `last_command`, `keepalive_enabled`.
+---`echo_input`, `last_command`, `keepalive_enabled`, `widget_mode`,
+---`animations`, `high_contrast`, `reduce_motion`, `accessibility`.
 ---@return table<string, boolean>
 function SettingsLib.list() end
 
@@ -1130,6 +1132,71 @@ function SearchLib.find_next_input() end
 search = {}
 
 --------------------------------------------------------------------------------
+---@class PickerView
+---@field title string
+---@field scope string
+---@field query string
+---@field help string
+---@field items string[]
+---@field selected integer 1-based filtered index or zero for no match
+
+---@class ListOptions
+---@field title? string
+---@field scope? string
+---@field query? string
+---@field items? string[]
+---@field help? string
+---@field filterable? boolean
+---@field newest_first? boolean
+
+---@class WidgetList
+---@field title string
+---@field scope string
+---@field query string
+---@field help string
+local WidgetList = {}
+
+---Start input capture from a foreground key binding.
+function WidgetList:show() end
+
+---@param items string[]
+function WidgetList:set_items(items) end
+
+---@param key string
+---@param callback fun(list: WidgetList)
+function WidgetList:on_key(key, callback) end
+
+---@param callback fun(item: string, index: integer): string?
+function WidgetList:on_select(callback) end
+
+---Cancel from a key callback.
+function WidgetList:close() end
+
+---@class ProgressOptions
+---@field label string
+---@field maximum? integer Defaults to 100
+---@field value? integer Defaults to zero
+---@field accessibility? { announce_below: integer }
+
+---@class WidgetProgress
+local WidgetProgress = {}
+
+---@param value integer
+function WidgetProgress:set(value) end
+
+function WidgetProgress:close() end
+
+---@class WidgetLib
+ui = {}
+
+---@param options ListOptions
+---@return WidgetList
+function ui.list(options) end
+
+---@param options ProgressOptions
+---@return WidgetProgress
+function ui.progress(options) end
+
 -- history ---------------------------------------------------------------------
 --------------------------------------------------------------------------------
 

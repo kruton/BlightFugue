@@ -16,7 +16,9 @@ doctest = false
 crate-type = ["rlib"]
 
 [features]
-default = ["spellcheck"]
+default = ["spellcheck", "animations"]
+animations = ["dep:tachyonfx"]
+accessibility = ["dep:molerat"]
 text-to-speech = ["tts"]
 spellcheck = ["hunspell-rs", "hunspell-sys"]
 audio = ["rodio"]
@@ -24,6 +26,10 @@ audio = ["rodio"]
 [dependencies]
 libmudtelnet = "2.0.2"
 crossterm = "0.29"
+ratatui = { version = "0.30", default-features = false }
+ratatui-crossterm = { version = "0.1.2", default-features = false, features = ["crossterm_0_29", "unstable-backend-writer"] }
+ansi-to-tui = "9"
+tachyonfx = { version = "0.25", default-features = false, features = ["std", "std-duration"], optional = true }
 log = "0.4.32"
 simple-logging = "2.0.2"
 chrono = "0.4.45"
@@ -57,6 +63,9 @@ mio = { version = "1.2", features = ["os-poll", "net"] }
 
 encoding_rs = "0.8"
 unicode-width = "0.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+molerat = { version = "0.1", features = ["atspi"], optional = true }
 
 [dev-dependencies]
 mockall = "0.15.0"

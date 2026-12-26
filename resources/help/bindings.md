@@ -29,6 +29,8 @@ blight.bind("ctrl-left", function ()
 end)
 ```
 
+For a filterable list with keyboard navigation and a one-line fallback, see `ui.list` in `/help widgets`.
+
 ***blight.capture_input(handler, text, cursor)***
 
 From a foreground key binding, temporarily display a single line and handle

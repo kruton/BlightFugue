@@ -266,7 +266,13 @@ impl UserData for Blight {
         });
         methods.add_function(
             "capture_input",
-            |ctx, (handler, text, cursor): (Function, String, usize)| {
+            |ctx,
+             (handler, text, cursor, picker): (
+                Function,
+                String,
+                usize,
+                Option<crate::ui::widget::Picker>,
+            )| {
                 let data = ctx.globals().get::<AnyUserData>("blight")?;
                 let mut this = data.borrow_mut::<Blight>()?;
                 if !this.in_key_binding
@@ -277,8 +283,27 @@ impl UserData for Blight {
                     ));
                 }
                 ctx.set_named_registry_value(INPUT_HANDLER, handler)?;
-                this.ui_events.push(UiEvent::InputPreview(text, cursor));
+                this.ui_events
+                    .push(UiEvent::InputPreview(text, cursor, picker.map(Arc::new)));
                 Ok(())
+            },
+        );
+        methods.add_function(
+            "widget_progress",
+            |ctx, (label, value, maximum): (String, Option<u32>, u32)| {
+                if label.is_empty() || maximum == 0 || value.is_some_and(|v| v > maximum) {
+                    return Err(mlua::Error::runtime(
+                        "progress needs a label and a value between 0 and a positive maximum",
+                    ));
+                }
+                let data = ctx.globals().get::<AnyUserData>("blight")?;
+                let this = data.borrow::<Blight>()?;
+                this.main_writer
+                    .send(Event::WidgetProgress(
+                        label,
+                        value.map(|value| crate::ui::widget::Gauge { value, maximum }),
+                    ))
+                    .map_err(mlua::Error::external)
             },
         );
         methods.add_function("unbind", |ctx, cmd: String| {

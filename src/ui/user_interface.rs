@@ -87,6 +87,17 @@ pub trait UserInterface {
     /// Remove a Lua-added top row. Built-ins refuse removal.
     fn remove_top_row(&mut self, selector: TopRowSelector) -> Result<()>;
     fn flush(&mut self);
+    fn prepare_frame(&mut self, _session: &crate::session::Session) {}
+    fn refresh(&mut self, _session: &crate::session::Session) -> Result<()> {
+        self.flush();
+        Ok(())
+    }
+    fn wake_after(&self) -> Option<std::time::Duration> {
+        None
+    }
+    fn tick(&mut self, _session: &crate::session::Session) -> Result<()> {
+        Ok(())
+    }
     fn width(&self) -> u16;
     fn height(&self) -> u16;
     fn destroy(self: Box<Self>) -> Result<(Box<dyn Write>, History)>;

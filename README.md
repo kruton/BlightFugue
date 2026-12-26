@@ -56,6 +56,7 @@ me to the word **blight** and here we are.
 - Tab completion
 - Split view when scrolling
 - Screen reader friendly mode
+- Optional [Ratatui screen](resources/help/widgets.md) with searchable lists, progress bars and experimental Linux AT-SPI support. Enable it with `/set widget_mode on`.
 
 ## Demo
 
@@ -99,7 +100,14 @@ another in the background. Alt-W jumps to unread activity. See [worlds](resource
 or `/help worlds` for commands and Lua callback context.
 
 After `cargo build`, run `python3 scripts/test-worlds.py` with tmux installed to check
-switching, draft restoration, and output routing against two local servers.
+switching, draft restoration, picker navigation, and output routing against two local servers.
+The test uses a temporary profile via `BLIGHTMUD_DEBUG_DIR` in debug builds.
+
+For the experimental Linux screen reader bridge, build with
+`cargo build --features accessibility`, enable widget mode, then enter
+`/set accessibility on`. The optional `/usr/bin/python3 scripts/test-widgets-atspi.py`
+smoke test uses tmux, PyGObject and a private AT-SPI bus to verify focus, progress
+values and selection. See [widgets](resources/help/widgets.md) for Lua examples.
 
 ## Compiling
 
@@ -127,7 +135,7 @@ commands that might fit your system:
 ### Compile without spellchecking
 
 Some users may encounter issues building the spellcheck feature on MacOS ARM64 (M1/M2). To
-build Blightmud without the spellcheck feature, use `--no-default-features`. E.g.:
+build Blightmud without spellcheck and animations, use `--no-default-features`. E.g.:
 
 - Install rust
 - Run `cargo build --no-default-features` or `cargo build --no-default-features --features text-to-speech`

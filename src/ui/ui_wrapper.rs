@@ -20,32 +20,34 @@ pub struct UiWrapper {
 }
 
 impl UiWrapper {
-    pub fn new(session: &Session) -> Result<Self> {
-        let settings = Settings::try_load()?;
+    fn create_screen(
+        writer: Box<dyn Write>,
+        history: History,
+        settings: &Settings,
+    ) -> Result<Box<dyn UserInterface>> {
         let reader_mode = settings.get(READER_MODE)?;
         Terminal::mouse_capture(!reader_mode && settings.get(MOUSE_ENABLED)?)?;
-        let screen: Box<dyn UserInterface> = if reader_mode {
-            Box::new(ReaderScreen::new(
-                Box::new(stdout()),
-                session
-                    .active_world_tab_set()
-                    .lock()
-                    .unwrap()
-                    .take_active_history(),
-            )?)
+        Ok(if reader_mode {
+            Box::new(ReaderScreen::new(writer, history)?)
+        } else if settings.get(crate::model::WIDGET_MODE)? {
+            Box::new(super::widget::WidgetScreen::new(writer, history, settings)?)
         } else {
-            Box::new(SplitScreen::new(
-                Box::new(stdout()),
-                session
-                    .active_world_tab_set()
-                    .lock()
-                    .unwrap()
-                    .take_active_history(),
-            )?)
-        };
-        let tts_ctrl = session.tts_ctrl.clone();
+            Box::new(SplitScreen::new(writer, history)?)
+        })
+    }
 
-        Ok(Self { screen, tts_ctrl })
+    pub fn new(session: &Session) -> Result<Self> {
+        let settings = Settings::try_load()?;
+        let history = session
+            .active_world_tab_set()
+            .lock()
+            .unwrap()
+            .take_active_history();
+        let screen = Self::create_screen(Box::new(stdout()), history, &settings)?;
+        Ok(Self {
+            screen,
+            tts_ctrl: session.tts_ctrl.clone(),
+        })
     }
 
     pub(crate) fn apply_world_display(
@@ -80,18 +82,11 @@ impl UiWrapper {
         Ok(prompt)
     }
 
-    pub fn new_from(
-        screen: Box<dyn UserInterface>,
-        session: &Session,
-        reader_mode: bool,
-    ) -> Result<Self> {
+    pub fn new_from(screen: Box<dyn UserInterface>, session: &Session) -> Result<Self> {
         let (writer, history) = screen.destroy()?;
-        Terminal::mouse_capture(!reader_mode && Settings::try_load()?.get(MOUSE_ENABLED)?)?;
-        let mut screen: Box<dyn UserInterface> = if reader_mode {
-            Box::new(ReaderScreen::new(writer, history)?)
-        } else {
-            Box::new(SplitScreen::new(writer, history)?)
-        };
+        let settings = Settings::try_load()?;
+        let reader_mode = settings.get(READER_MODE)?;
+        let mut screen = Self::create_screen(writer, history, &settings)?;
         screen.setup()?;
         let prompt = Self::apply_world_display(screen.as_mut(), session)?;
         if !reader_mode {
@@ -268,6 +263,19 @@ impl UserInterface for UiWrapper {
 
     fn remove_top_row(&mut self, selector: super::TopRowSelector) -> Result<()> {
         self.screen.remove_top_row(selector)
+    }
+
+    fn prepare_frame(&mut self, session: &Session) {
+        self.screen.prepare_frame(session);
+    }
+    fn refresh(&mut self, session: &Session) -> Result<()> {
+        self.screen.refresh(session)
+    }
+    fn wake_after(&self) -> Option<std::time::Duration> {
+        self.screen.wake_after()
+    }
+    fn tick(&mut self, session: &Session) -> Result<()> {
+        self.screen.tick(session)
     }
 
     fn flush(&mut self) {
