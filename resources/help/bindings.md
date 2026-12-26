@@ -32,6 +32,29 @@ blight.bind("\x1b[1;5D", function ()
 end)
 ```
 
+***blight.capture_input(handler, text, cursor)***
+
+From a foreground key binding, temporarily display a single line and handle
+keystrokes in Lua. The cursor is a 1-based character position. The editor
+keeps its draft and cursor while the preview is visible.
+
+The handler receives a typed character or a key name such as `enter`, `esc`,
+`backspace`, `tab`, `up`, `down`, or `ctrl-r`. Return new preview text and
+a cursor to continue, a string alone to place it in the editor, or `nil`
+to cancel. Ctrl-G always cancels. Alt bindings remain available for world
+navigation. Switching worlds cancels the preview.
+
+```lua
+blight.bind("f4", function()
+    blight.capture_input(function(key)
+        if key == "enter" then return "look" end
+        return nil
+    end, "Press Enter to edit 'look'", 1)
+end)
+```
+
+See `history.search` in `resources/lua/history.lua` for a complete example.
+
 ***blight.unbind(cmd)***
 Is the command to use when you want to remove a binding
 You can't unbind `Ctrl-c` or `Ctrl-l`
@@ -106,6 +129,7 @@ blight.bind("ctrl-s", function()
 end)
 
 -- History navigation
+blight.bind("ctrl-r", history.search)
 blight.bind("up", history.previous_command)
 blight.bind("down", history.next_command)
 blight.bind("ctrl-p", history.previous_command)

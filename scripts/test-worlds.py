@@ -90,6 +90,7 @@ def exercise(first, second):
             expect_silence(first_peer, peer)
             tmux("send-keys", "M-Left")
             wait_for(f"[{a} connected]")
+            exercise_recall(first_peer, peer)
             tmux("send-keys", f"/send -w{b} test", "Enter")
             expect_command(peer, "test")
             tmux("send-keys", "/bg", "Enter")
@@ -109,12 +110,35 @@ def exercise(first, second):
             wait_for(f"loaded twice in {b}")
 
 
+def exercise_recall(first, second):
+    tmux("send-keys", "draft", "Left", "C-r")
+    wait_for("[World")
+    tmux("send-keys", "C-u", "lknrth")
+    wait_for("[World 0/0] lknrth")
+    tmux("send-keys", "Tab")
+    wait_for("[Global 1/1] lknrth")
+    tmux("send-keys", "C-g")
+    wait_for("draft", input_line=True)
+    assert tmux("display-message", "-p", "#{cursor_x}").strip() == "4"
+    tmux("send-keys", "C-r", "C-u", "lknrth", "Tab", "Enter")
+    wait_for("look north", input_line=True)
+    expect_silence(first, second)
+    tmux("send-keys", "Enter")
+    expect_command(first, "look north")
+    expect_silence(first, second)
+
+
 def exercise_reader(a, b, first, second):
     settings = Path(".run/config/settings.ron")
     saved = settings.read_bytes() if settings.exists() else None
     try:
         tmux("send-keys", "/set reader_mode on", "Enter")
         wait_for("reader_mode => on")
+        before_search = tmux("capture-pane", "-p").splitlines()[-1]
+        tmux("send-keys", "C-r", "syhlo", "Tab")
+        wait_for("[Global 1/1] syhlo")
+        tmux("send-keys", "C-g")
+        wait_for(before_search, input_line=True)
         second.sendall(b"reader-second-live\r\n")
         wait_for("reader-second-live")
         tmux("send-keys", "look north")
@@ -123,6 +147,8 @@ def exercise_reader(a, b, first, second):
         first.sendall(b"reader-first-unread\r\n")
         expect_silence(first, second)
         assert "reader-first-unread" not in tmux("capture-pane", "-p")
+        tmux("send-keys", "C-r", "Tab")
+        wait_for("[Global 1/1] look north")
         tmux("send-keys", "M-w")
         wait_for(f"[World: {a}]")
         wait_for("reader-first-unread")

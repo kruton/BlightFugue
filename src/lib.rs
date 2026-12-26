@@ -412,7 +412,8 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
                         .lock()
                         .unwrap()
                         .set_prompt_content(buffer.get_buffer(), buffer.get_pos());
-                    screen.print_prompt_input(&buffer.get_masked_buffer(), buffer.get_pos());
+                    let (text, pos) = buffer.display_input();
+                    screen.print_prompt_input(&text, pos);
                 } else {
                     let name = origin.as_ref().unwrap();
                     let draft = session
@@ -489,6 +490,7 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
             | Event::RemoveTag(_)
             | Event::ClearTags
             | Event::TabCommand(_)
+            | Event::RefreshInput
             | Event::UserInputBuffer(_, _)
             | Event::UserInputCursor(_)
             | Event::SetPromptMask(_)
@@ -818,7 +820,8 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
                     script.set_dimensions((screen.width(), screen.height()));
                 }
                 let buffer = session.command_buffer.lock().unwrap();
-                screen.print_prompt_input(&buffer.get_masked_buffer(), buffer.get_pos());
+                let (text, pos) = buffer.display_input();
+                screen.print_prompt_input(&text, pos);
             }
             Event::Quit(method) => {
                 if Settings::load().get(CONFIRM_QUIT)?

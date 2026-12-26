@@ -244,6 +244,13 @@ function BlightLib.previous_world() end
 ---@param options? ScopeOptions
 function BlightLib.bind(key, callback, options) end
 
+---Starts a temporary input preview from a foreground key binding.
+---Return text and cursor to continue, just text to accept, or nil to cancel.
+---@param handler fun(key: string): string?, integer?
+---@param text string
+---@param cursor integer 1-based character position
+function BlightLib.capture_input(handler, text, cursor) end
+
 ---Removes the binding for the given key sequence.
 ---@param key string
 function BlightLib.unbind(key) end
@@ -1129,6 +1136,10 @@ search = {}
 ---Command history navigation.
 ---@class HistoryLib
 HistoryLib = {}
+
+---Starts World/Global command search from a key binding.
+function HistoryLib.search() end
+
 ---Navigates to the previous command in history.
 ---With the `command_search` setting enabled, filters by the current prompt prefix.
 function HistoryLib.previous_command() end

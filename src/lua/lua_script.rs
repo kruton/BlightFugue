@@ -800,6 +800,30 @@ impl LuaScript {
         .unwrap_or_default()
     }
 
+    pub(crate) fn clear_input_handler(&self) {
+        self.exec_lua(&mut || self.state.unset_named_registry_value(INPUT_HANDLER));
+    }
+
+    pub(crate) fn input_key(&self, key: &str) -> Option<(String, Option<usize>)> {
+        let result = self
+            .with_world(self.displayed_world().as_deref(), || {
+                let Some(handler) = self
+                    .state
+                    .named_registry_value::<Option<mlua::Function>>(INPUT_HANDLER)?
+                else {
+                    return Ok(None);
+                };
+                let (text, cursor) = handler.call::<(Option<String>, Option<usize>)>(key)?;
+                Ok(text.map(|text| (text, cursor)))
+            })
+            .ok()
+            .flatten();
+        if !matches!(result, Some((_, Some(_)))) {
+            self.clear_input_handler();
+        }
+        result
+    }
+
     pub fn check_bindings(&mut self, cmd: &str) -> bool {
         let mut response = false;
         debug!("Checking binding: {cmd}");
@@ -2093,6 +2117,50 @@ mod multi_world_tests {
         assert!(matches!(&events[3].0, Event::MudOutput(w, _) if w == "b"));
         assert_eq!(events[4].1.as_deref(), Some("a"));
         assert_eq!(events[5].1.as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn recall_filters_foreground_and_global_history_without_changing_context() {
+        let (session, _reader) = session();
+        let mut script = session.lua_script.lock().unwrap();
+        session.world_manager.lock().unwrap().active_world = "b".into();
+        for (world, command) in [
+            ("b", "look"),
+            ("a", "global only"),
+            ("b", "hello"),
+            ("b", "look"),
+            ("b", "hi [Äther]"),
+        ] {
+            let mut line = Line::from(command);
+            line.flags.source = Some("user".into());
+            line.world = Some(world.into());
+            script.on_mud_input(&mut line);
+        }
+        script.set_event_world(Some("a"));
+        script.set_prompt_content("lo".into(), 2);
+        assert!(script.check_bindings("ctrl-r"));
+        assert!(
+            matches!(&script.get_ui_events()[..], [UiEvent::InputPreview(text, _)] if text.starts_with("[World 1/2] lo → look"))
+        );
+        let preview = |key| script.input_key(key).unwrap().0;
+        assert!(preview("up").contains("→ hello"));
+        assert!(preview("tab").starts_with("[Global 1/3] lo → look"));
+        assert!(preview("ctrl-r").contains("→ hello"));
+        assert!(preview("up").contains("→ global only"));
+        assert!(preview("tab").starts_with("[World 1/2] lo → look"));
+        preview("ctrl-u");
+        preview("H");
+        preview("[");
+        assert!(preview("ä").contains("→ hi [Äther]"));
+        assert!(preview("é").contains("No match"));
+        assert!(preview("enter").contains("No match"));
+        preview("backspace");
+        assert_eq!(script.input_key("enter"), Some(("hi [Äther]".into(), None)));
+        script
+            .state
+            .load("assert(blight.current_world() == 'a')")
+            .exec()
+            .unwrap();
     }
 
     #[test]

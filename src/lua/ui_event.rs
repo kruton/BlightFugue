@@ -17,6 +17,7 @@ pub enum UiEvent {
     ScrollTop,
     ScrollBottom,
     Complete,
+    InputPreview(String, usize),
     Unknown(String),
 }
 

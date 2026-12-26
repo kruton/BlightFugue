@@ -1,14 +1,19 @@
 local mod = {}
 
 local states = {}
+local global = {}
 local force_global = false
-local function key() return force_global and "__global" or (blight.current_world() or "\0console") end
-local function get_state()
-    local name = key()
+local function key() return force_global and global or (blight.current_world() or "\0console") end
+local function get_state(name)
+    name = name or key()
     if not states[name] then
         local saved
         if settings.get("save_history") then
-            saved = name == "__global" and store.disk_read("__command_history") or store.world_disk_read("__command_history")
+            if name == global then
+                saved = store.disk_read("__command_history")
+            else
+                saved = store.world_disk_read("__command_history")
+            end
         end
         local commands = json.decode(saved or "[]")
         local command_set = {}
@@ -27,6 +32,68 @@ local function reset()
     state.orig_cmd = nil
     state.search_commands = nil
     state.search_index = nil
+end
+
+local function matches(commands, query)
+    local chars = {}
+    for _, code in utf8.codes(query) do
+        chars[#chars + 1] = string.format("\\x{%x}", code)
+    end
+    local pattern = regex.new(table.concat(chars, ".*"), {case_insensitive = true})
+    local results, seen = {}, {}
+    for i = #commands, 1, -1 do
+        local cmd = commands[i]
+        if not seen[cmd] and pattern:test(cmd) then
+            results[#results + 1] = cmd
+            seen[cmd] = true
+        end
+    end
+    return results
+end
+
+function mod.search()
+    local query = prompt.get()
+    local all_worlds = false
+    local index = 1
+    local results = matches(state.commands, query)
+
+    local function preview()
+        local scope = all_worlds and "Global" or "World"
+        local label = string.format("[%s %d/%d] %s", scope, math.min(index, #results), #results, query)
+        return label .. " → " .. (results[index] or "No match") .. "   [Tab: scope]", utf8.len(label) + 1
+    end
+
+    local function handle(key)
+        if key == "esc" or key == "ctrl-c" then
+            return nil
+        elseif key == "enter" then
+            if results[index] then
+                reset()
+                return results[index]
+            end
+        elseif key == "up" or key == "ctrl-r" or key == "ctrl-p" then
+            if index < #results then index = index + 1 end
+        elseif key == "down" or key == "ctrl-n" then
+            index = math.max(index - 1, 1)
+        else
+            if key == "tab" or key == "backtab" then
+                all_worlds = not all_worlds
+            elseif key == "ctrl-u" then
+                query = ""
+            elseif key == "backspace" or key == "ctrl-h" then
+                if #query > 0 then query = query:sub(1, utf8.offset(query, -1) - 1) end
+            elseif utf8.len(key) == 1 then
+                query = query .. key
+            else
+                return preview()
+            end
+            results = matches(all_worlds and get_state(global).commands or state.commands, query)
+            index = 1
+        end
+        return preview()
+    end
+
+    blight.capture_input(handle, preview())
 end
 
 local function startsWith(src, pat)
@@ -130,7 +197,7 @@ end
 
 blight.on_quit(function()
     for name in pairs(states) do
-        if name == "__global" then force_global = true; write_to_disk(); force_global = false
+        if name == global then force_global = true; write_to_disk(); force_global = false
         else blight.with_world(name, write_to_disk) end
     end
 end)

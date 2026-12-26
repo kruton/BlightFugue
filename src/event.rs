@@ -156,6 +156,7 @@ pub enum Event {
     /// `blight.switch_tab`, etc.). See [`TabCommand`].
     TabCommand(TabCommand),
     UserInputBuffer(String, usize),
+    RefreshInput,
     UserInputCursor(usize),
     FSEvent(FSEvent),
     FSMonitor(String),
@@ -810,6 +811,7 @@ impl EventHandler {
                     true,
                 )
             });
+        buffer.cancel_preview();
         let old = std::mem::replace(&mut *buffer, next);
         worlds.worlds.get_mut(&active).unwrap().draft = Some(old);
         *self.session.prompt_input.lock().unwrap() = buffer.get_masked_buffer();
@@ -1352,7 +1354,9 @@ impl EventHandler {
                     }
                     return Ok(());
                 }
-                Event::UserInputBuffer(_, _) | Event::UserInputCursor(_) => return Ok(()),
+                Event::RefreshInput | Event::UserInputBuffer(_, _) | Event::UserInputCursor(_) => {
+                    return Ok(())
+                }
                 _ => {}
             }
         }
@@ -1429,6 +1433,12 @@ impl EventHandler {
                     *prompt_input = command_buffer.get_masked_buffer();
                     screen.print_prompt_input(&prompt_input, command_buffer.get_pos());
                 }
+                Ok(())
+            }
+            Event::RefreshInput => {
+                let (text, pos) = self.session.command_buffer.lock().unwrap().display_input();
+                self.session.tts_ctrl.lock().unwrap().speak_input(&text);
+                screen.print_prompt_input(&text, pos);
                 Ok(())
             }
             Event::UserInputBuffer(input_buffer, pos) => {

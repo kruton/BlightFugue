@@ -264,6 +264,23 @@ impl UserData for Blight {
             }
             Ok(())
         });
+        methods.add_function(
+            "capture_input",
+            |ctx, (handler, text, cursor): (Function, String, usize)| {
+                let data = ctx.globals().get::<AnyUserData>("blight")?;
+                let mut this = data.borrow_mut::<Blight>()?;
+                if !this.in_key_binding
+                    || this.main_writer.current() != this.main_writer.foreground()
+                {
+                    return Err(mlua::Error::runtime(
+                        "capture_input requires a foreground key binding",
+                    ));
+                }
+                ctx.set_named_registry_value(INPUT_HANDLER, handler)?;
+                this.ui_events.push(UiEvent::InputPreview(text, cursor));
+                Ok(())
+            },
+        );
         methods.add_function("unbind", |ctx, cmd: String| {
             let bind_table: mlua::Table = ctx.named_registry_value(COMMAND_BINDING_TABLE)?;
             bind_table.set(cmd, mlua::Nil)?;

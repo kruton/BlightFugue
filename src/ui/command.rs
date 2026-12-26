@@ -52,6 +52,7 @@ pub struct CommandBuffer {
     cursor_pos: usize,
     completion_tree: CompletionTree,
     completion: CompletionStepData,
+    preview: Option<(String, usize)>,
     prompt_mask: PromptMask,
     submitted: Option<(String, usize, PromptMask)>,
     script: std::sync::Weak<Mutex<LuaScript>>,
@@ -86,6 +87,7 @@ impl CommandBuffer {
             cursor_pos: 0,
             completion_tree: completion,
             completion: CompletionStepData::default(),
+            preview: None,
             prompt_mask: PromptMask::new(),
             submitted: None,
             script,
@@ -110,8 +112,71 @@ impl CommandBuffer {
             UiEvent::DeleteWordLeft => self.delete_word_left(),
             UiEvent::DeleteWordRight => self.delete_word_right(),
             UiEvent::Complete => self.complete_in(world),
+            UiEvent::InputPreview(text, cursor) => {
+                let pos = cursor.saturating_sub(1).min(text.chars().count());
+                self.preview = Some((text.replace(char::is_control, " "), pos));
+            }
             _ => {}
         }
+    }
+
+    pub(crate) fn display_input(&self) -> (String, usize) {
+        if let Some(preview) = &self.preview {
+            return preview.clone();
+        }
+        if self.buffer.is_empty() && !self.last_buffer.is_empty() {
+            return (
+                self.get_last_command_mask().mask_buffer(&self.last_buffer),
+                0,
+            );
+        }
+        (self.get_masked_buffer(), self.get_pos())
+    }
+
+    pub(crate) fn cancel_preview(&mut self) {
+        if self.preview.take().is_some() {
+            if let Some(script) = self.script.upgrade() {
+                script.lock().unwrap().clear_input_handler();
+            }
+        }
+    }
+
+    fn preview_key(&mut self, key: Key, script: &Arc<Mutex<LuaScript>>) -> Option<Event> {
+        self.preview.as_ref()?;
+        let name = match key {
+            Key::Char('\n') => "enter".into(),
+            Key::Char('\t') => "tab".into(),
+            Key::Char(c) => c.to_string(),
+            Key::Ctrl('g') => {
+                self.cancel_preview();
+                return Some(Event::RefreshInput);
+            }
+            Key::Ctrl('l') | Key::AltLeft | Key::AltRight | Key::Alt(_) => return None,
+            Key::Ctrl(c) => human_key("ctrl-", c),
+            Key::Esc => "esc".into(),
+            Key::BackTab => "backtab".into(),
+            Key::Backspace => "backspace".into(),
+            Key::Up => "up".into(),
+            Key::Down => "down".into(),
+            Key::Left => "left".into(),
+            Key::Right => "right".into(),
+            _ => return Some(Event::RefreshInput),
+        };
+        let response = script.lock().unwrap().input_key(&name);
+        match response {
+            Some((text, Some(cursor))) => {
+                self.apply_ui_event(UiEvent::InputPreview(text, cursor), None)
+            }
+            Some((text, None)) => {
+                self.preview = None;
+                self.completion.clear();
+                self.last_buffer.clear();
+                self.set(text);
+                return Some(Event::UserInputBuffer(self.get_buffer(), self.get_pos()));
+            }
+            None => self.preview = None,
+        }
+        Some(Event::RefreshInput)
     }
 
     pub fn get_buffer(&self) -> String {
@@ -345,6 +410,7 @@ impl CommandBuffer {
         }
     }
     pub fn set(&mut self, line: String) {
+        self.cancel_preview();
         self.buffer = line.chars().collect();
         self.clear_mask();
         self.cursor_pos = self.buffer.len();
@@ -548,9 +614,29 @@ pub fn spawn_input_thread(session: Session) -> thread::JoinHandle<()> {
                 match e.unwrap() {
                     termion::event::Event::Key(key) => {
                         if let Ok(mut buffer) = buffer.lock() {
+                            if let Some(event) = buffer.preview_key(key, &script) {
+                                let mut lua = script.lock().unwrap();
+                                if let Event::UserInputBuffer(text, pos) = &event {
+                                    lua.set_prompt_mask_content(buffer.get_mask());
+                                    lua.set_prompt_content(text.clone(), *pos);
+                                }
+                                writer.send(lua.capture_display_event(event)).unwrap();
+                                continue;
+                            }
                             let orig_pos = buffer.get_pos();
                             let orig_len = buffer.buffer.len();
                             let bind_ran = check_command_binds(key, &mut buffer, &script, &writer);
+                            if buffer.preview.is_some() && bind_ran {
+                                writer
+                                    .send(
+                                        script
+                                            .lock()
+                                            .unwrap()
+                                            .capture_display_event(Event::RefreshInput),
+                                    )
+                                    .unwrap();
+                                continue;
+                            }
                             if !bind_ran {
                                 parse_key_event(
                                     key,

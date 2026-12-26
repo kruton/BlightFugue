@@ -42,6 +42,7 @@ blight.bind("ctrl-s", function()
 end)
 
 -- History navigation
+blight.bind("ctrl-r", history.search)
 blight.bind("up", history.previous_command)
 blight.bind("down", history.next_command)
 blight.bind("ctrl-p", history.previous_command)

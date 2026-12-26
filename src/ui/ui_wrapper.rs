@@ -106,7 +106,8 @@ impl UiWrapper {
             screen.print_prompt(&prompt);
         }
         let buffer = session.command_buffer.lock().unwrap();
-        screen.print_prompt_input(&buffer.get_masked_buffer(), buffer.get_pos());
+        let (text, pos) = buffer.display_input();
+        screen.print_prompt_input(&text, pos);
         Ok(Self {
             screen,
             tts_ctrl: session.tts_ctrl.clone(),

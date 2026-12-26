@@ -1,6 +1,24 @@
 # History
 
-Module used to interact with command history
+## Search with Ctrl-R
+
+Press **Ctrl-R** to search the current world's commands. Your draft becomes
+the initial query. Type to narrow the matches or press Ctrl-U to clear the
+query. Characters match in order, ignoring case, so `lknr` finds `look north`.
+
+- **Tab** toggles between **World** and **Global**, keeping the query.
+- **Ctrl-R** or **Up** selects an older match. **Down** selects a newer one.
+- **Enter** puts the selected command in the editor. Edit it or press Enter
+  again to send it to the foreground world, even for a global match.
+- **Esc**, **Ctrl-G**, or **Ctrl-C** cancels and restores the draft and cursor.
+  Switching worlds also ends the search.
+
+The input line shows the scope, match number, query, and selected command.
+Each command appears once, most recent first. Both scopes use the existing
+100-command histories. Outside search, Up and Down stay local to the world.
+
+The default binding is `blight.bind("ctrl-r", history.search)`. You can bind
+`history.search` to another key in your Lua configuration.
 
 ## Context aware history
 If you enable the setting `command_search` then these functions will step
