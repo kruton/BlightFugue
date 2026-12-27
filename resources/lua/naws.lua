@@ -15,10 +15,11 @@ local function network_dimensions(width, height)
 end
 
 local function send_dimensions(width, height)
-    -- We must adjust the height to just the writable area, subtracting
-    -- the size by 2 for the input/prompt area, and by the size of the status
-    -- area.
-    height = height - 2 - blight.status_height()
+    height = math.max(1, height - tonumber(blight._status("reserved", false)))
+    local name = blight.current_world() or "\0console"
+    local last = naws_enabled[name]
+    if last and last.width == width and last.height == height then return end
+    naws_enabled[name] = {width = width, height = height}
     core.subneg_send(NAWS_PROTOCOL, network_dimensions(width, height))
 end
 
@@ -30,7 +31,7 @@ core.enable_protocol(NAWS_PROTOCOL)
 core.on_protocol_enabled(function(proto)
     if proto == NAWS_PROTOCOL then
         mud.add_tag("NAWS")
-        naws_enabled[blight.current_world() or "\0console"] = true
+        naws_enabled[blight.current_world() or "\0console"] = {}
         send_dimensions(blight.terminal_dimensions())
     end
 end)
@@ -43,10 +44,15 @@ core.on_protocol_disabled(function(proto)
 end)
 
 -- When dimensions change, send an updated NAWS message when enabled.
-blight.on_dimensions_change(function(width, height)
+local function resize(width, height)
     for world in pairs(naws_enabled) do
         blight.with_world(world, function() send_dimensions(width, height) end)
     end
-end)
+end
+blight.on_dimensions_change(resize)
 
 mud.on_disconnect(function() naws_enabled[blight.current_world() or "\0console"] = nil end)
+
+ui.status._resize = function()
+    resize(blight.terminal_dimensions())
+end

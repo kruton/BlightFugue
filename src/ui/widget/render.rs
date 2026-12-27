@@ -1,13 +1,10 @@
 use super::{Focus, Model, Picker};
-use crate::ui::{
-    top_area::{format_tabs_segment, row_names},
-    TopRowBody,
-};
+use crate::ui::{top_area::row_names, TopRowBody};
 use ansi_to_tui::IntoText;
 use ratatui::{
     layout::Rect,
     style::{Color, Modifier, Style},
-    text::{Line, Span, Text},
+    text::Text,
     widgets::{Block, BorderType, Borders, Clear, Gauge, Paragraph},
     Frame,
 };
@@ -65,9 +62,6 @@ impl Model {
         let mut rows = Vec::new();
         for top in self.top.rows() {
             let text = match &top.body {
-                TopRowBody::TabIndicator if self.options.tabs && self.tabs.len() > 1 => {
-                    format_tabs_segment(&self.tabs).0
-                }
                 TopRowBody::TabIndicator => continue,
                 _ if !top.visible
                     || (top.name == row_names::HOST_STATUS && self.options.hide_topbar) =>
@@ -75,13 +69,7 @@ impl Model {
                     continue
                 }
                 TopRowBody::Text(text) => text.clone(),
-                TopRowBody::HostTags => {
-                    let tags = self.tags.iter().cloned().collect::<Vec<_>>().join("  ");
-                    if self.host.is_empty() && tags.is_empty() {
-                        continue;
-                    }
-                    format!("{}   {}", self.host, tags)
-                }
+                TopRowBody::HostTags => continue,
                 TopRowBody::Empty => String::new(),
             };
             let prefix = top.prefix.as_ref().map_or("", |p| &p.text);
@@ -92,7 +80,9 @@ impl Model {
 
     pub(super) fn viewport(&self, height: u16) -> usize {
         (height as usize)
-            .saturating_sub(3 + self.header_rows().len() + self.status.len() + self.gauges.len())
+            .saturating_sub(
+                2 + self.header_rows().len() + self.status.rows.len() + self.gauges.len(),
+            )
             .max(1)
     }
 
@@ -113,25 +103,6 @@ impl Model {
         self.history.mark_read(start, count);
     }
 
-    fn world_bar(&self) -> Line<'_> {
-        let (accent, bg, fg) = self.palette();
-        let mut spans = vec![Span::styled(
-            " BLIGHT ",
-            Style::new().fg(bg).bg(accent).bold(),
-        )];
-        for name in self.worlds.split(" | ") {
-            let style = if name.starts_with('[') {
-                Style::new().fg(accent).bold()
-            } else if name.contains(" +") {
-                Style::new().fg(Color::Yellow)
-            } else {
-                Style::new().fg(fg)
-            };
-            spans.push(Span::styled(format!("  {name}"), style));
-        }
-        Line::from(spans)
-    }
-
     pub(super) fn draw(&self, frame: &mut Frame) -> Option<Rect> {
         let area = frame.area();
         if area.is_empty() {
@@ -142,10 +113,6 @@ impl Model {
         let bottom = area.bottom() - 1;
         let modal = self.picker.as_ref().filter(|_| fits_picker(area.as_size()));
         let mut y = area.y;
-        if area.height > 2 {
-            frame.render_widget(Paragraph::new(self.world_bar()).style(band), row(area, y));
-            y += 1;
-        }
         for header in self.header_rows() {
             if y + 2 >= bottom {
                 break;
@@ -154,13 +121,14 @@ impl Model {
             y += 1;
         }
         let mut end = bottom;
-        for status in self.status.iter().rev() {
+        for i in (0..self.status.rows.len()).rev() {
             if end <= y + 1 {
                 break;
             }
             end -= 1;
             frame.render_widget(
-                Paragraph::new(ansi(status.as_deref().unwrap_or(""))).style(band),
+                Paragraph::new(self.status.line(i, area.width, self.options.high_contrast))
+                    .style(band),
                 row(area, end),
             );
         }
@@ -183,19 +151,7 @@ impl Model {
         }
         if end > y + 1 {
             end -= 1;
-            if self.scroll.active {
-                frame.render_widget(
-                    Paragraph::new(format!(
-                        " ↑ Scrollback   {} / {}    End: live",
-                        self.scroll.pos + 1,
-                        self.history.len()
-                    ))
-                    .style(band.fg(accent)),
-                    row(area, end),
-                );
-            } else {
-                frame.render_widget(Paragraph::new(ansi(self.prompt.line())), row(area, end));
-            }
+            frame.render_widget(Paragraph::new(ansi(self.prompt.line())), row(area, end));
         }
         let height = (end - y) as usize;
         let (start, count) = self.visible_rows(height);

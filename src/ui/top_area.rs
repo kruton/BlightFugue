@@ -298,50 +298,6 @@ pub(crate) fn repeat_char(c: char, n: usize) -> String {
     s
 }
 
-/// Krendil's bare-bar rendering primitive (from #1436): clears the line,
-/// writes `{bar} {text}{Bg::Reset}{Fg::Reset}{Fg::Green} ` (truncating
-/// text past `width - 4` display columns), and fills the remainder with
-/// `barchar`. Used by both this module's no-prefix render path and by
-/// `StatusArea::redraw_line` for its `━` separators.
-pub(crate) fn draw_bar(
-    barchar: char,
-    width: usize,
-    line: usize,
-    screen: &mut impl Write,
-    custom_info: &str,
-) -> Result<()> {
-    write!(
-        screen,
-        "{}{}{}",
-        move_to(1, line as u16),
-        Clear(ClearType::CurrentLine),
-        Fg(Color::DarkGreen),
-    )?;
-
-    let trimmed = custom_info.trim();
-    let custom_info = if !trimmed.is_empty() {
-        let (max_bytes, _) = trimmed.byte_index_at_display_width(width - 4);
-        format!(
-            "{} {}{}{}{} ",
-            barchar,
-            trimmed.get(0..max_bytes).unwrap_or(trimmed),
-            Bg(Color::Reset),
-            Fg(Color::Reset),
-            Fg(Color::DarkGreen)
-        )
-    } else {
-        String::new()
-    };
-
-    let remainder = width - custom_info.as_str().display_width();
-    write!(screen, "{}", &custom_info)?;
-    if remainder > 0 {
-        screen.write_all(repeat_char(barchar, remainder).as_bytes())?;
-    }
-    write!(screen, "{}", Fg(Color::Reset))?;
-    Ok(())
-}
-
 /// Compute the styled host:port + sorted tags label, mirroring the
 /// historical SplitScreen format.
 fn format_host_tags(ctx: &TopRenderContext) -> String {

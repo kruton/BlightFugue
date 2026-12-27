@@ -347,26 +347,81 @@ impl UserData for Blight {
             let this = this_aux.borrow::<Blight>()?;
             Ok(this.reader_mode)
         });
-        methods.add_function("status_height", |ctx, value: Option<u16>| {
-            let ud: AnyUserData = ctx.globals().get("blight")?;
-            let mut this = ud.borrow_mut::<Blight>()?;
-            if let Some(value) = value {
-                let value = value.min(5);
-                this.display_value(|display| display.status_height = value);
+        methods.add_function(
+            "_status",
+            |ctx, (op, shared, key, json): (String, bool, Option<String>, Option<String>)| {
+                use crate::ui::status::{defaults, validate, Layout};
+                let ud: AnyUserData = ctx.globals().get("blight")?;
+                let this = ud.borrow::<Blight>()?;
+                let name = this
+                    .main_writer
+                    .current()
+                    .unwrap_or_else(|| crate::session::CONSOLE.into());
+                let manager = this
+                    .world_manager
+                    .as_ref()
+                    .ok_or_else(|| mlua::Error::runtime("status requires a session"))?;
+                let mut worlds = manager.lock().unwrap();
+                if !worlds.worlds.contains_key(&name) {
+                    return Err(mlua::Error::runtime("missing status world"));
+                };
+                match op.as_str() {
+                    "get" => {
+                        let layout = if shared {
+                            worlds.status.layout.clone().unwrap_or_else(defaults)
+                        } else {
+                            worlds.layout(&name)
+                        };
+                        return serde_json::to_string(&layout).map_err(mlua::Error::external);
+                    }
+                    "reserved" => {
+                        if this.reader_mode {
+                            return Ok("1".into());
+                        }
+                        let settings = model::Settings::load();
+                        return Ok(worlds.reserved_rows(&name, &settings).to_string());
+                    }
+                    "describe" => return Ok(worlds.describe_status(&name)),
+                    _ => {}
+                }
+                let state = if shared {
+                    &mut worlds.status
+                } else {
+                    &mut worlds.worlds.get_mut(&name).unwrap().status
+                };
+                match op.as_str() {
+                    "layout" => {
+                        let layout: Layout = serde_json::from_str(json.as_deref().unwrap_or(""))
+                            .map_err(mlua::Error::external)?;
+                        layout.validate().map_err(mlua::Error::external)?;
+                        state.layout = Some(layout)
+                    }
+                    "reset" => state.layout = None,
+                    "set" => {
+                        let key = key
+                            .filter(|s| !s.is_empty())
+                            .ok_or_else(|| mlua::Error::runtime("missing field name"))?;
+                        if let Some(json) = json {
+                            let data: serde_json::Value =
+                                serde_json::from_str(&json).map_err(mlua::Error::external)?;
+                            validate(&data).map_err(mlua::Error::external)?;
+                            if !(data["text"].is_string() || data["spans"].is_array()) {
+                                return Err(mlua::Error::runtime("expected text or spans"));
+                            }
+                            state.values.insert(key, data);
+                        } else {
+                            state.values.remove(&key);
+                        }
+                    }
+                    _ => return Err(mlua::Error::runtime("invalid status operation")),
+                }
+                drop(worlds);
                 this.main_writer
-                    .send(Event::StatusAreaHeight(value))
+                    .send(Event::StatusChanged)
                     .map_err(mlua::Error::external)?;
-            }
-            Ok(this.display_value(|display| display.status_height))
-        });
-        methods.add_function("status_line", |ctx, (index, line): (usize, String)| {
-            let this_aux = ctx.globals().get::<AnyUserData>("blight")?;
-            let this = this_aux.borrow::<Blight>()?;
-            this.main_writer
-                .send(Event::StatusLine(index, line))
-                .unwrap();
-            Ok(())
-        });
+                Ok(String::new())
+            },
+        );
         methods.add_function("top_line", |ctx, line: Option<String>| {
             let this_aux = ctx.globals().get::<AnyUserData>("blight")?;
             let this = this_aux.borrow::<Blight>()?;
@@ -1186,36 +1241,6 @@ mod test_blight {
             .call::<bool>(())
             .unwrap();
         assert!(!val);
-    }
-
-    #[test]
-    fn test_status_height() {
-        let (lua, _reader) = get_lua_state();
-        let height = lua
-            .load("return blight.status_height()")
-            .call::<u16>(())
-            .unwrap();
-        assert_eq!(height, 1);
-        let height = lua
-            .load("return blight.status_height(3)")
-            .call::<u16>(())
-            .unwrap();
-        assert_eq!(height, 3);
-        let height = lua
-            .load("return blight.status_height()")
-            .call::<u16>(())
-            .unwrap();
-        assert_eq!(height, 3);
-        let height = lua
-            .load("return blight.status_height(1)")
-            .call::<u16>(())
-            .unwrap();
-        assert_eq!(height, 1);
-        let height = lua
-            .load("return blight.status_height()")
-            .call::<u16>(())
-            .unwrap();
-        assert_eq!(height, 1);
     }
 
     #[test]

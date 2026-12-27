@@ -8,11 +8,13 @@ use std::sync::Arc;
 
 pub(super) struct Bridge {
     tree: Molerat<Input>,
+    alerts: crate::ui::status::Announcements,
 }
 
 impl Bridge {
     pub fn new() -> Self {
         Self {
+            alerts: Default::default(),
             tree: Molerat::new_atspi("Blightmud"),
         }
     }
@@ -39,7 +41,7 @@ impl Bridge {
                 }
                 return;
             }
-            ui.status("worlds", &model.worlds);
+
             for (label, gauge) in &model.gauges {
                 ui.progress(
                     format!("progress-{label}"),
@@ -49,9 +51,39 @@ impl Bridge {
                     gauge.maximum.into(),
                 );
             }
-            for (i, line) in model.status.iter().enumerate() {
-                if let Some(line) = line {
-                    ui.text(format!("status-{i}"), super::render::plain(line));
+            use molerat::accesskit::Role;
+
+            for (r, row) in model.status.rows.iter().enumerate() {
+                for item in row.iter().filter(|i| !i.key.is_empty()) {
+                    let key = format!("status-{r}-{}", item.key);
+                    let a = &item.accessibility;
+                    let role = match a["role"].as_str() {
+                        Some("meter") => Role::Meter,
+                        Some("progress") => Role::ProgressIndicator,
+                        Some("alert") => Role::Alert,
+                        Some("status") => Role::Status,
+                        _ => Role::Label,
+                    };
+                    let mut desc = a["description"].as_str().unwrap_or("").to_string();
+                    if item.severity != "normal" {
+                        desc = format!("{} {}", item.severity, desc)
+                    }
+                    let node = ui
+                        .node(key.clone(), role)
+                        .label(item.label.clone())
+                        .value(item.value.clone())
+                        .description(desc);
+                    if let (Some(value), Some(max)) = (a["value"].as_f64(), a["maximum"].as_f64()) {
+                        node.numeric_range(a["minimum"].as_f64().unwrap_or(0.), max)
+                            .numeric_value(value);
+                    }
+                }
+            }
+            for (key, text, urgent) in self.alerts.changes(&model.status) {
+                if urgent {
+                    ui.alert(format!("announce-{key}"), text);
+                } else {
+                    ui.status(format!("announce-{key}"), text);
                 }
             }
             if !model.history.is_empty() {
@@ -92,6 +124,7 @@ mod tests {
     #[test]
     fn selected_option_has_focus_and_dispatches_click() {
         let mut bridge = Bridge {
+            alerts: Default::default(),
             tree: Molerat::new("test"),
         };
         let mut model = Model::new(crate::ui::History::for_tab(1), Default::default());

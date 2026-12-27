@@ -31,7 +31,6 @@ pub struct WorldDisplay {
     pub tag_mask: crate::model::TagMask,
     pub show_tags: bool,
     pub history_capacity: usize,
-    pub status_height: u16,
 }
 
 impl Default for WorldDisplay {
@@ -40,7 +39,6 @@ impl Default for WorldDisplay {
             tag_mask: Default::default(),
             show_tags: false,
             history_capacity: 32 * 1024,
-            status_height: 1,
         }
     }
 }
@@ -72,7 +70,7 @@ pub struct World {
     pub close_requested: bool,
     pub unread_prompt: bool,
     pub gauges: std::collections::BTreeMap<String, crate::ui::widget::Gauge>,
-    pub status_lines: Vec<Option<String>>,
+    pub status: crate::ui::status::State,
 }
 
 impl World {
@@ -113,12 +111,13 @@ impl World {
             close_requested: false,
             unread_prompt: false,
             gauges: Default::default(),
-            status_lines: Vec::new(),
+            status: Default::default(),
         }
     }
 }
 
 pub struct WorldManager {
+    pub status: crate::ui::status::State,
     new_draft: Option<Box<dyn Fn() -> CommandBuffer + Send>>,
     pub worlds: HashMap<String, World>,
     pub active_world: String,
@@ -136,6 +135,7 @@ impl WorldManager {
         worlds.insert(crate::session::CONSOLE.to_string(), default_world);
         Self {
             new_draft: None,
+            status: Default::default(),
             worlds,
             active_world: crate::session::CONSOLE.to_string(),
             supported_protocols: HashSet::new(),
@@ -199,7 +199,6 @@ impl WorldManager {
                 .unwrap()
                 .copy_configuration(),
         ));
-        world.status_lines = self.worlds[crate::session::CONSOLE].status_lines.clone();
         world.display = self.worlds[crate::session::CONSOLE].display.clone();
         world.top_area = self.worlds[crate::session::CONSOLE].top_area.clone();
         self.order.push(world_name.to_string());

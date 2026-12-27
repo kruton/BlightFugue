@@ -282,17 +282,6 @@ function BlightLib.is_core_mode() end
 ---@return boolean
 function BlightLib.is_reader_mode() end
 
----Gets or sets the status bar height (0–5 lines). Returns the current height.
----@param height? integer  Clamped to 0–5.
----@return integer
-function BlightLib.status_height(height) end
-
----Sets the content of a status bar line.
----Index is 0-based; out-of-range values default to the last/first line.
----@param index integer  0-based line index.
----@param line string
-function BlightLib.status_line(index, line) end
----
 ---Sets the content of the top bar line. Sugar for
 ---`set_top_row("host_status", { body = line })`. Pass `nil` to restore
 ---the default `host:port [tags]` content; pass `""` for an unbroken bar.
@@ -1186,7 +1175,79 @@ function WidgetProgress:set(value) end
 
 function WidgetProgress:close() end
 
+---@class StatusScope
+---@field scope "world"|"global"
+
+---@class StatusAccessibility
+---@field label? string
+---@field description? string
+---@field value? string|number
+---@field minimum? number
+---@field maximum? number
+---@field role? "text"|"status"|"meter"|"progress"|"alert"
+---@field announce? "off"|"polite"|"assertive"
+
+---@class StatusSpan
+---@field text? string
+---@field fg? string|integer
+---@field bg? string|integer
+---@field bold? boolean
+---@field italic? boolean
+---@field dim? boolean
+---@field underline? boolean
+---@field reverse? boolean
+---@field crossed_out? boolean
+
+---@class StatusValue: StatusSpan
+---@field spans? StatusSpan[]
+---@field severity? "normal"|"success"|"informational"|"warning"|"critical"
+---@field accessibility? StatusAccessibility
+
+---@class StatusField: StatusValue
+---@field field? string
+---@field align? "left"|"right"
+---@field width? integer
+---@field padding? integer
+---@field format? string
+
+---@class StatusLayout
+---@field rows StatusField[][]
+---@field hidden? boolean
+
+---@class StatusLib
+local StatusLib = {}
+
+---@param layout StatusLayout
+---@param options? StatusScope Defaults to global
+function StatusLib.layout(layout, options) end
+
+---@param options? StatusScope Defaults to the effective world layout
+---@return StatusLayout
+function StatusLib.get_layout(options) end
+
+---@param options? StatusScope
+function StatusLib.reset(options) end
+
+---@param options? StatusScope
+function StatusLib.hide(options) end
+
+---@param options? StatusScope
+function StatusLib.show(options) end
+
+---@param field string
+---@param value string|StatusValue
+---@param options? StatusScope Defaults to the callback world
+function StatusLib.set(field, value, options) end
+
+---@param field string
+---@param options? StatusScope
+function StatusLib.clear(field, options) end
+
+---@return string
+function StatusLib.describe() end
+
 ---@class WidgetLib
+---@field status StatusLib
 ui = {}
 
 ---@param options ListOptions

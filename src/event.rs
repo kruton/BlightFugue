@@ -126,8 +126,6 @@ pub enum Event {
     Speak(String, bool),
     SpeakStop,
     StartLogging(String, bool),
-    StatusAreaHeight(u16),
-    StatusLine(usize, String),
     StopLogging,
     StopMusic,
     StopSFX,
@@ -157,6 +155,7 @@ pub enum Event {
     TabCommand(TabCommand),
     UserInputBuffer(String, usize),
     RefreshInput,
+    StatusChanged,
     WidgetProgress(String, Option<crate::ui::widget::Gauge>),
     UserInputCursor(usize),
     FSEvent(FSEvent),
@@ -791,18 +790,6 @@ impl EventHandler {
                 .unwrap()
                 .stash_active_history(old_history);
         }
-        let old_status_lines = screen.swap_status_lines(Vec::new())?;
-        if let Some(old_world) = self
-            .session
-            .world_manager
-            .lock()
-            .unwrap()
-            .worlds
-            .get_mut(&active)
-        {
-            old_world.status_lines = old_status_lines;
-        }
-
         let mut buffer = self.session.command_buffer.lock().unwrap();
         let mut worlds = self.session.world_manager.lock().unwrap();
         let next = worlds
@@ -1269,13 +1256,6 @@ impl EventHandler {
                     .unwrap()
                     .update_histories(None, Some(*capacity));
             }
-            Event::StatusAreaHeight(height) => world.display.status_height = *height,
-            Event::StatusLine(index, text) => {
-                world
-                    .status_lines
-                    .resize(world.status_lines.len().max(index + 1), None);
-                world.status_lines[*index] = Some(text.clone());
-            }
             Event::TopLine(text) => {
                 if let Some(index) = world.top_area.find("host_status") {
                     if let Some(text) = text {
@@ -1318,8 +1298,6 @@ impl EventHandler {
                 Event::ShowTags(show) => screen.set_show_tags(*show)?,
                 Event::SetTagMask(mask) => screen.set_tag_mask(mask.clone()),
                 Event::SetHistoryCapacity(capacity) => screen.set_history_capacity(*capacity),
-                Event::StatusAreaHeight(height) => screen.set_status_area_height(*height)?,
-                Event::StatusLine(index, text) => screen.set_status_line(*index, text.clone())?,
                 Event::TopLine(text) => screen.set_top_line(text.clone())?,
                 Event::SetTopRow(selector, options) => {
                     screen.set_top_row(selector.clone(), options.clone())?
@@ -2159,7 +2137,6 @@ mod event_test {
         }
         let mut handler = EventHandler::from(&session);
         let mut screen = MockUserInterface::new();
-        screen.expect_set_status_area_height().returning(|_| Ok(()));
         screen.expect_replace_top_area().returning(|_| Ok(()));
         screen.expect_set_show_tags().returning(|_| Ok(()));
         screen.expect_set_tag_mask().return_const(());
@@ -2195,10 +2172,6 @@ mod event_test {
             .times(1)
             .returning(|_| Ok(crate::ui::History::new()));
         screen
-            .expect_swap_status_lines()
-            .times(2)
-            .returning(|_| Ok(Vec::new()));
-        screen
             .expect_set_tab_indicator()
             .times(1)
             .returning(|_| Ok(()));
@@ -2227,7 +2200,6 @@ mod event_test {
         let mut handler = EventHandler::from(&session);
         let mut screen = MockUserInterface::new();
         screen.expect_clear_tags().returning(|| Ok(()));
-        screen.expect_set_status_area_height().returning(|_| Ok(()));
         screen.expect_replace_top_area().returning(|_| Ok(()));
         screen.expect_set_show_tags().returning(|_| Ok(()));
         screen.expect_set_tag_mask().return_const(());
@@ -2241,10 +2213,6 @@ mod event_test {
             .expect_swap_history()
             .times(1)
             .returning(|_| Ok(crate::ui::History::new()));
-        screen
-            .expect_swap_status_lines()
-            .times(2)
-            .returning(|_| Ok(Vec::new()));
         screen.expect_set_host().times(1).returning(|_, _| Ok(()));
         screen
             .expect_set_tab_indicator()
@@ -2295,7 +2263,6 @@ mod event_test {
         let handler = EventHandler::from(&session);
         let mut screen = MockUserInterface::new();
         screen.expect_clear_tags().returning(|| Ok(()));
-        screen.expect_set_status_area_height().returning(|_| Ok(()));
         screen.expect_replace_top_area().returning(|_| Ok(()));
         screen.expect_set_show_tags().returning(|_| Ok(()));
         screen.expect_set_tag_mask().return_const(());
@@ -2325,10 +2292,6 @@ mod event_test {
             .expect_swap_history()
             .times(2)
             .returning(|_| Ok(crate::ui::History::new()));
-        screen
-            .expect_swap_status_lines()
-            .times(4)
-            .returning(|_| Ok(Vec::new()));
         screen.expect_set_host().times(2).returning(|_, _| Ok(()));
         screen
             .expect_set_tab_indicator()
@@ -2349,66 +2312,6 @@ mod event_test {
             .handle_output_events(Event::CycleWorld(false), &mut screen)
             .unwrap();
         assert_eq!(session.world_manager.lock().unwrap().active_world, "a");
-    }
-
-    #[test]
-    fn custom_status_lines_are_restored_with_their_world() {
-        let (session, _reader, _timer_reader) = build_session();
-        {
-            let mut worlds = session.world_manager.lock().unwrap();
-            worlds.ensure_world("a", None);
-            worlds.active_world = "a".into();
-            worlds.ensure_world("b", None);
-            worlds.active_world = "a".into();
-            worlds.worlds.get_mut("b").unwrap().status_lines = vec![Some("world b".to_string())];
-        }
-
-        let handler = EventHandler::from(&session);
-        let mut screen = MockUserInterface::new();
-        screen.expect_clear_tags().returning(|| Ok(()));
-        screen.expect_set_status_area_height().returning(|_| Ok(()));
-        screen.expect_replace_top_area().returning(|_| Ok(()));
-        screen.expect_set_show_tags().returning(|_| Ok(()));
-        screen.expect_set_tag_mask().return_const(());
-        screen.expect_set_history_capacity().return_const(());
-        screen.expect_print_prompt_input().return_const(());
-        screen
-            .expect_restore_world()
-            .times(1)
-            .returning(|_, _, _, _| Ok(()));
-        screen
-            .expect_swap_history()
-            .times(1)
-            .returning(|_| Ok(crate::ui::History::new()));
-        let mut sequence = mockall::Sequence::new();
-        screen
-            .expect_swap_status_lines()
-            .withf(|lines| lines.is_empty())
-            .times(1)
-            .in_sequence(&mut sequence)
-            .returning(|_| Ok(vec![Some("world a".to_string())]));
-        screen
-            .expect_swap_status_lines()
-            .withf(|lines| lines == &[Some("world b".to_string())])
-            .times(1)
-            .in_sequence(&mut sequence)
-            .returning(|_| Ok(Vec::new()));
-        screen.expect_set_host().times(1).returning(|_, _| Ok(()));
-        screen
-            .expect_set_tab_indicator()
-            .times(1)
-            .returning(|_| Ok(()));
-
-        let mut screen: Box<dyn UserInterface> = Box::new(screen);
-
-        handler.switch_to_world("b", &mut screen).unwrap();
-
-        let worlds = session.world_manager.lock().unwrap();
-        assert_eq!(worlds.active_world, "b");
-        assert_eq!(
-            worlds.worlds["a"].status_lines,
-            vec![Some("world a".to_string())]
-        );
     }
 
     #[test]
@@ -2717,17 +2620,10 @@ mod multi_world_runtime_tests {
         let (session, handler, mut screen, _rx) = setup();
         session.world_manager.lock().unwrap().event_world = Some("a".into());
         handler
-            .handle_ui_event(&Event::StatusAreaHeight(2), &mut screen)
-            .unwrap();
-        handler
-            .handle_ui_event(&Event::StatusLine(0, "A".into()), &mut screen)
-            .unwrap();
-        handler
             .handle_output_events(Event::AddTag("GMCP".into()), &mut screen)
             .unwrap();
         {
             let worlds = session.world_manager.lock().unwrap();
-            assert_eq!(worlds.worlds["a"].status_lines[0].as_deref(), Some("A"));
             assert!(worlds.worlds["a"].tags.contains("GMCP"));
             assert!(worlds.worlds["b"].tags.is_empty());
         }

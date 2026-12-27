@@ -5,6 +5,11 @@ Blightmud. It doesn't list all new features but will always list breaking
 changes where you might need to take action.
 
 ---
+## Unreleased
+
+The new field layouts replace `blight.status_line` and `blight.status_height`.
+See `/help status` for migration examples.
+
 # Changes in Blightmud v5.0
 
 ## TTYPE changes

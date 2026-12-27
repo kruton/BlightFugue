@@ -62,7 +62,6 @@ struct Options {
     reduce_motion: bool,
     high_contrast: bool,
     hide_topbar: bool,
-    tabs: bool,
     #[cfg(all(feature = "accessibility", target_os = "linux"))]
     accessibility: bool,
 }
@@ -74,7 +73,6 @@ impl Options {
             reduce_motion: settings.get(REDUCE_MOTION)?,
             high_contrast: settings.get(HIGH_CONTRAST)?,
             hide_topbar: settings.get(HIDE_TOPBAR)?,
-            tabs: settings.get(TAB_INDICATOR_VISIBLE)?,
             #[cfg(all(feature = "accessibility", target_os = "linux"))]
             accessibility: settings.get(ACCESSIBILITY)?,
         })
@@ -101,7 +99,7 @@ struct Model {
     show_tags: bool,
     tabs: Vec<TabInfo>,
     top: TopArea,
-    status: Vec<Option<String>>,
+    status: super::status::Bar,
 }
 
 impl Model {
@@ -120,7 +118,10 @@ impl Model {
             show_tags: false,
             tabs: Vec::new(),
             top: TopArea::new_default(),
-            status: vec![None],
+            status: crate::ui::status::Bar {
+                rows: vec![vec![]],
+                ..Default::default()
+            },
         }
     }
 

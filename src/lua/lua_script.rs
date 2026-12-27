@@ -257,6 +257,7 @@ fn create_lua_state(builder: LuaScriptBuilder, store: Option<Store>, next_timer_
             "macros.lua",
             "plugins.lua",
             "telnet_charset.lua",
+            "status.lua",
             "naws.lua",
         );
 
@@ -520,6 +521,7 @@ impl LuaScript {
             if let Some(world) = wm.lock().unwrap().worlds.get_mut(world) {
                 world.scope_epoch += 1;
                 world.gauges.clear();
+                world.status = Default::default();
             }
         }
         let scope: mlua::Table = self.state.globals().get("_scope")?;
@@ -625,6 +627,16 @@ impl LuaScript {
             for pair in table.pairs::<mlua::Value, mlua::Function>() {
                 let (_, cb) = pair.unwrap();
                 cb.call::<()>(())?;
+            }
+            Ok(())
+        });
+    }
+
+    pub(crate) fn refresh_naws(&self) {
+        self.exec_lua(&mut || {
+            if let Some(ui) = self.state.globals().get::<Option<mlua::Table>>("ui")? {
+                let status = ui.get::<mlua::Table>("status")?;
+                status.get::<mlua::Function>("_resize")?.call::<()>(())?;
             }
             Ok(())
         });
@@ -2292,7 +2304,6 @@ mod multi_world_tests {
             &script,
             None,
             r#"
-            blight.status_height(3)
             blight.show_tags(true)
             blight.filter_tag_reverse(true)
             blight.history_capacity(5000)
@@ -2308,7 +2319,7 @@ mod multi_world_tests {
             assert(blight.history_capacity() == 32768)
             blight.with_foreground(function()
                 assert(blight.show_tags() and blight.filter_tag_reverse())
-                assert(blight.history_capacity() == 5000 and blight.status_height() == 3)
+                assert(blight.history_capacity() == 5000)
             end)
         "#,
         );
@@ -2318,7 +2329,7 @@ mod multi_world_tests {
             .try_iter()
             .filter_map(|e| session.unwrap_event(e))
             .collect();
-        assert_eq!(events.len(), 4);
+        assert_eq!(events.len(), 3);
         assert!(events
             .iter()
             .all(|(_, origin)| origin.as_deref() == Some("b")));
@@ -2591,10 +2602,52 @@ mod multi_world_tests {
     }
 
     #[test]
+    fn status_layout_and_values_are_scoped_independently() {
+        let (session, _reader) = session();
+        let script = session.lua_script.lock().unwrap();
+        eval(
+            &script,
+            Some("a"),
+            r##"
+            assert(blight.status_line == nil and blight.status_height == nil)
+            local s = ui.status
+            s.layout({rows={{{field="world"},{field="hp"}}}})
+            s.set("hp","full",{scope="global"})
+            s.set("hp",{text="low",severity="warning",fg="#ff8800"})
+            assert(s.describe():find("low"))
+            assert(not pcall(s.layout, {rows={{{field="hp", fg="invalid"}}}}))
+            s.hide({scope="world"})
+            assert(s.get_layout().hidden)
+        "##,
+        );
+        eval(
+            &script,
+            Some("b"),
+            r##"
+            assert(not ui.status.get_layout().hidden)
+            assert(ui.status.describe():find("full"))
+        "##,
+        );
+        eval(
+            &script,
+            Some("a"),
+            r##"
+            ui.status.reset({scope="world"})
+            ui.status.clear("hp")
+            assert(ui.status.describe():find("full"))
+        "##,
+        );
+    }
+
+    #[test]
     fn resize_updates_naws_for_every_negotiated_world() {
         let (session, reader) = session();
         let mut script = session.lua_script.lock().unwrap();
-        eval(&script, Some("a"), "blight.status_height(2)");
+        eval(
+            &script,
+            Some("a"),
+            "ui.status.layout({rows={{{field=\"world\"}},{{field=\"clock\"}}}},{scope=\"world\"})",
+        );
         script.proto_enabled("a", 31);
         script.proto_enabled("b", 31);
         reader.try_iter().for_each(drop);
@@ -2610,6 +2663,16 @@ mod multi_world_tests {
         assert_eq!(packets.len(), 2);
         assert!(packets.contains(&("a".into(), vec![0, 120, 0, 40])));
         assert!(packets.contains(&("b".into(), vec![0, 120, 0, 41])));
+        eval(&script, Some("a"), r#"ui.status.hide({scope="world"})"#);
+        let changed: Vec<_> = reader
+            .try_iter()
+            .filter_map(|e| session.unwrap_event(e))
+            .filter_map(|(e, origin)| match e {
+                Event::ProtoSubnegSend(_, 31, data) => Some((origin.unwrap(), data.to_vec())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(changed, vec![("a".into(), vec![0, 120, 0, 42])]);
     }
 
     #[test]

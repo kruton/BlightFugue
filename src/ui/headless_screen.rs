@@ -110,10 +110,6 @@ impl UserInterface for HeadlessScreen {
         Ok(())
     }
 
-    fn set_status_area_height(&mut self, _height: u16) -> anyhow::Result<()> {
-        Ok(())
-    }
-
     fn set_show_tags(&mut self, _show: bool) -> anyhow::Result<()> {
         Ok(())
     }
@@ -121,17 +117,6 @@ impl UserInterface for HeadlessScreen {
     fn set_tag_mask(&mut self, _mask: crate::model::TagMask) {}
 
     fn set_history_capacity(&mut self, _capacity: usize) {}
-
-    fn set_status_line(&mut self, _line: usize, _info: String) -> anyhow::Result<()> {
-        Ok(())
-    }
-
-    fn swap_status_lines(
-        &mut self,
-        _status_lines: Vec<Option<String>>,
-    ) -> anyhow::Result<Vec<Option<String>>> {
-        Ok(Vec::new())
-    }
 
     fn set_top_line(&mut self, _info: Option<String>) -> anyhow::Result<()> {
         Ok(())
@@ -278,18 +263,6 @@ mod tests {
     fn test_headless_screen_clear_tags() {
         let mut screen = HeadlessScreen::default();
         assert!(screen.clear_tags().is_ok());
-    }
-
-    #[test]
-    fn test_headless_screen_set_status_area_height() {
-        let mut screen = HeadlessScreen::default();
-        assert!(screen.set_status_area_height(5).is_ok());
-    }
-
-    #[test]
-    fn test_headless_screen_set_status_line() {
-        let mut screen = HeadlessScreen::default();
-        assert!(screen.set_status_line(0, "Status".to_string()).is_ok());
     }
 
     #[test]

@@ -23,7 +23,6 @@ pub trait LogWriter {
 
     fn set_timestamps(&mut self, enabled: bool);
 
-    #[cfg(test)]
     fn is_logging(&self) -> bool;
 }
 
@@ -112,7 +111,6 @@ impl LogWriter for Logger {
         Ok(())
     }
 
-    #[cfg(test)]
     fn is_logging(&self) -> bool {
         self.file.is_some()
     }

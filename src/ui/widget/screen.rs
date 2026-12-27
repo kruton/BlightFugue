@@ -84,7 +84,12 @@ impl WidgetScreen {
                 let area = if self.popup_effect {
                     _popup.unwrap_or_default()
                 } else {
-                    Rect::new(0, 0, frame.area().width, 1)
+                    Rect::new(
+                        0,
+                        frame.area().height.saturating_sub(2),
+                        frame.area().width,
+                        1,
+                    )
                 };
                 self.effects.process_effects(
                     now.duration_since(self.last_frame),
@@ -176,7 +181,20 @@ impl UserInterface for WidgetScreen {
         if self.popup_effect && self.model.picker.is_none() {
             self.effects = EffectManager::default();
         }
+        let mut worlds = session.world_manager.lock().unwrap();
+        let height = worlds.layout(&worlds.active_world).height();
+        self.model.status.rows.resize(height, Vec::new());
         self.model.mark_visible_read(self.size);
+        let more = if self.model.scroll.active {
+            self.model
+                .history
+                .len()
+                .saturating_sub(self.model.scroll.pos + self.page())
+        } else {
+            0
+        };
+        worlds.get_active_world_mut().status.more = more;
+        self.model.status = worlds.bar(&worlds.active_world, more);
     }
 
     fn refresh(&mut self, _session: &Session) -> Result<()> {
@@ -197,10 +215,14 @@ impl UserInterface for WidgetScreen {
         if self.bridge.is_some() {
             return Some(Duration::from_millis(80));
         }
-        None
+        self.model.status.delay()
     }
 
     fn tick(&mut self, _session: &Session) -> Result<()> {
+        if self.model.status.delay() == Some(Duration::ZERO) {
+            self.prepare_frame(_session);
+            return self.refresh(_session);
+        }
         #[cfg(all(feature = "accessibility", target_os = "linux"))]
         if let Some(bridge) = &mut self.bridge {
             bridge.dispatch(_session)?;
@@ -354,20 +376,6 @@ impl UserInterface for WidgetScreen {
     fn set_history_capacity(&mut self, capacity: usize) {
         self.model.history.set_capacity(capacity);
     }
-    fn set_status_area_height(&mut self, height: u16) -> Result<()> {
-        self.model.status.resize(height.min(5).into(), None);
-        Ok(())
-    }
-    fn set_status_line(&mut self, index: usize, text: String) -> Result<()> {
-        if let Some(line) = self.model.status.get_mut(index) {
-            *line = Some(text);
-        }
-        Ok(())
-    }
-    fn swap_status_lines(&mut self, mut lines: Vec<Option<String>>) -> Result<Vec<Option<String>>> {
-        lines.resize(self.model.status.len(), None);
-        Ok(std::mem::replace(&mut self.model.status, lines))
-    }
     fn set_top_line(&mut self, text: Option<String>) -> Result<()> {
         if let Some(i) = self.model.top.find(row_names::HOST_STATUS) {
             self.model.top.get_mut(i).unwrap().body =
@@ -402,7 +410,10 @@ impl UserInterface for WidgetScreen {
         Ok(())
     }
     fn set_world_indicator(&mut self, worlds: String) -> Result<()> {
-        if self.model.picker.is_none() && self.model.worlds != worlds {
+        if self.model.picker.is_none()
+            && !self.model.status.rows.is_empty()
+            && self.model.worlds != worlds
+        {
             self.animate(false);
         }
         self.model.worlds = worlds;

@@ -214,7 +214,7 @@ fn load_files() -> HashMap<&'static str, &'static str> {
         "tts" => "tts.md",
         #[cfg(not(feature = "tts"))]
         "tts" => "no_tts.md",
-        "status_area" => "status_area.md",
+        "status" => "status.md",
         "alias" => "aliases.md",
         "script" => "script.md",
         "spellcheck" => "spellcheck.md",

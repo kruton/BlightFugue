@@ -22,7 +22,7 @@ Use `/world` to open a saved server or return to its buffer. Other connections k
 - `/send text` sends literal text to the current world. `/send -wname text` targets one world and `/send -W text` broadcasts to every connected world.
 - `/dc [world]` cancels pending attempts and retries. Unread output keeps the buffer open. Calling `/dc` on an already disconnected buffer discards it, including unread output. A command typed while disconnected stays in the editor until you submit it again.
 
-Each world retains its draft, cursor, prompt mask, command recall, tabs, scroll position, status lines, tags, codec, protocol negotiation, and log. New worlds inherit the console's startup layout. The activity row counts each unread line once across tabs. Displaying a page acknowledges only that page.
+Each world retains its draft, cursor, prompt mask, command recall, tabs, scroll position, status fields, tags, codec, protocol negotiation, and log. New worlds inherit the console's startup layout. The unread field counts each unread line once across tabs. Displaying a page acknowledges only that page.
 
 With `/set reader_mode on`, scrollback and search follow one continuous transcript. Switching worlds appends a world label, streams unread output from the selected tab, and shows a fresh prompt if one arrived in the background. Lines count as read when streamed. Your draft and cursor still follow the world. Use `/set reader_mode off` to return to the active world’s separate display.
 

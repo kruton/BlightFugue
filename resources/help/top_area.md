@@ -1,6 +1,9 @@
 # Top area
 
-The top of the screen is an ordered stack of "top rows" — each one is a
+Widget mode shows explicit custom top rows. Built-in world and tab information
+appears in the bottom status bar. See `/help status`.
+
+In split mode, the top of the screen is an ordered stack of "top rows" — each one is a
 single line built from a bar character, an optional prefix badge, and a
 body. Two built-in rows ship by default:
 
@@ -46,19 +49,6 @@ its body — the dedicated `tab_indicator` row is suppressed.
 when inline mode is active. The two settings compose orthogonally.
 
 ##
-
-## Current world in Lua
-
-Use `blight.active_world()` (or `mud.active_world()`) to get the active world
-name. For example, in your custom status update function:
-
-```lua
-blight.status_line(0, "World: " .. blight.active_world())
-```
-
-Custom status text is a snapshot scoped to the active world. Blightmud preserves
-and restores it when switching worlds; run your update function again when the
-text's inputs change. The default `host_status` row updates automatically.
 
 ## Lua API for arbitrary rows
 
@@ -130,4 +120,4 @@ The unread counter clears when you switch to a tab.
 ## See also
 - `/help tabs`        Lua API for creating tabs and filters
 - `/help settings`    Full list of `/set` toggles
-- `/help status_area` Bottom-of-screen status row controls
+- `/help status` Bottom-of-screen status row controls

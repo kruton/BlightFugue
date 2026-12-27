@@ -39,7 +39,7 @@ me to the word **blight** and here we are.
   - Aliases
   - Triggers
   - Timers
-  - Customizing status bar
+  - [Configurable status fields](resources/help/status.md) with styling and accessibility metadata
   - Persistent storage
   - Session storage
   - Keybindings

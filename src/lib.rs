@@ -391,6 +391,16 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
             }
         }
         if event_handler.handle_ui_event(&event, &mut screen)? {
+            if matches!(
+                event,
+                Event::TopLine(_)
+                    | Event::SetTopRow(..)
+                    | Event::AddTopRow(_)
+                    | Event::ResetTopRow(_)
+                    | Event::RemoveTopRow(_)
+            ) {
+                session.lua_script.lock().unwrap().refresh_naws();
+            }
             screen.prepare_frame(&session);
             screen.refresh(&session)?;
             continue;
@@ -442,14 +452,20 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
                     }
                 }
             }
+            Event::StatusChanged => {}
             Event::WidgetProgress(label, gauge) => {
                 let mut worlds = session.world_manager.lock().unwrap();
                 let name = origin.as_ref().unwrap_or(&worlds.active_world).clone();
                 if let Some(world) = worlds.worlds.get_mut(&name) {
+                    let previous = world.gauges.len();
                     if let Some(gauge) = gauge {
                         world.gauges.insert(label, gauge);
                     } else {
                         world.gauges.remove(&label);
+                    }
+                    if world.gauges.len() != previous {
+                        drop(worlds);
+                        session.lua_script.lock().unwrap().refresh_naws();
                     }
                 }
             }
@@ -552,6 +568,7 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
                         lua.set_reader_mode(reader_mode);
                     }
                     screen = Box::new(UiWrapper::new_from(screen, &session)?);
+                    session.lua_script.lock().unwrap().refresh_naws();
                     last_activity.clear();
                 }
                 model::ANIMATIONS
@@ -570,7 +587,8 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
                         screen.print_info("Effects require a build with --features animations");
                     }
                     if !rt.headless_mode
-                        && Settings::try_load()?.get(model::WIDGET_MODE)?
+                        && (name == model::HIGH_CONTRAST
+                            || Settings::try_load()?.get(model::WIDGET_MODE)?)
                         && !Settings::try_load()?.get(READER_MODE)?
                     {
                         screen.setup()?;
@@ -582,6 +600,7 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
                 | TAB_INDICATOR_BRAND
                 | TAB_INDICATOR_INLINE => {
                     screen.setup()?;
+                    session.lua_script.lock().unwrap().refresh_naws();
                 }
                 ECHO_INPUT => session.echo_input.store(value, Ordering::Relaxed),
                 LAST_COMMAND => {
@@ -714,11 +733,9 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
             | Event::FindBackward(_) => {
                 event_handler.handle_scroll_events(event, &mut screen)?;
             }
-            Event::StatusAreaHeight(height) => screen.set_status_area_height(height)?,
             Event::ShowTags(show) => screen.set_show_tags(show)?,
             Event::SetTagMask(mask) => screen.set_tag_mask(mask),
             Event::SetHistoryCapacity(capacity) => screen.set_history_capacity(capacity),
-            Event::StatusLine(index, info) => screen.set_status_line(index, info)?,
             Event::TopLine(info) => screen.set_top_line(info)?,
             Event::SetTopRow(sel, opts) => screen.set_top_row(sel, opts)?,
             Event::ResetTopRow(sel) => screen.reset_top_row(sel)?,
@@ -781,7 +798,9 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
                 session.lua_script.lock().unwrap().set_event_world(None);
                 {
                     let mut worlds = session.world_manager.lock().unwrap();
+                    worlds.status = Default::default();
                     for world in worlds.worlds.values_mut() {
+                        world.status = Default::default();
                         world.scope_epoch += 1;
                         world.gauges.clear();
                     }

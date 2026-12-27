@@ -1,7 +1,7 @@
 use super::history::History;
 use super::scroll_data::ScrollData;
 use super::top_area::{
-    self, row_names, TopArea, TopPrefix, TopPrefixStyle, TopRenderContext, TopRowBody,
+    row_names, TopArea, TopPrefix, TopPrefixStyle, TopRenderContext, TopRowBody,
 };
 use super::user_interface::TerminalSizeError;
 use super::wrap_line;
@@ -26,115 +26,14 @@ use std::io::Write;
 use super::UserInterface;
 
 const SCROLL_LIVE_BUFFER_SIZE: u16 = 10;
-const PROMPT_HEIGHT: u16 = 1;
-const STATUS_HEIGHT_MIN: u16 = 0;
-const STATUS_HEIGHT_MAX: u16 = 5;
-
+#[derive(Default)]
 struct StatusArea {
-    start_line: u16,
-    width: u16,
-    status_lines: Vec<Option<String>>,
-    scroll_marker: bool,
+    bar: super::status::Bar,
+    contrast: bool,
 }
-
 impl StatusArea {
-    fn new(height: u16, start_line: u16, width: u16) -> Self {
-        let height = Self::clamp_height(height);
-        Self {
-            start_line,
-            width,
-            status_lines: vec![None; height],
-            scroll_marker: false,
-        }
-    }
-
-    fn set_scroll_marker(&mut self, value: bool) {
-        self.scroll_marker = value;
-    }
-
-    fn clamp_height(height: u16) -> usize {
-        height.clamp(STATUS_HEIGHT_MIN, STATUS_HEIGHT_MAX) as usize
-    }
-
-    fn clamp_index(&self, index: usize) -> usize {
-        index.clamp(0, self.status_lines.len() - 1)
-    }
-
-    fn set_height(&mut self, height: u16, start_line: u16) {
-        self.clear();
-        self.status_lines.resize(Self::clamp_height(height), None);
-        self.update_pos(start_line);
-    }
-
-    fn update_pos(&mut self, start_line: u16) {
-        self.start_line = start_line;
-    }
-
-    fn set_width(&mut self, width: u16) {
-        self.width = width;
-    }
-
-    fn set_status_line(&mut self, index: usize, line: String) {
-        let index = self.clamp_index(index);
-        if !line.trim().is_empty() {
-            self.status_lines[index] = Some(line);
-        } else {
-            self.status_lines[index] = None;
-        }
-    }
-
-    fn clear(&mut self) {
-        self.status_lines = vec![None; self.status_lines.len()];
-    }
-
-    fn redraw_line(&mut self, screen: &mut impl Write, line_no: usize) -> Result<()> {
-        let line_no = self.clamp_index(line_no);
-        let index = self.start_line as usize + line_no;
-
-        let mut info = if self.scroll_marker && line_no == 0 {
-            "(more) ".to_string()
-        } else {
-            String::new()
-        };
-
-        if let Some(Some(custom_info)) = self.status_lines.get(line_no) {
-            info = if info.is_empty() {
-                custom_info.to_string()
-            } else {
-                format!("{info}━ {custom_info} ")
-            };
-        }
-
-        if line_no == 0 || line_no == self.status_lines.len() - 1 {
-            top_area::draw_bar('━', self.width as usize, index, screen, &info)?;
-        } else {
-            self.draw_line(index, screen, &info)?;
-        }
-
-        Ok(())
-    }
-
-    fn redraw(&mut self, screen: &mut impl Write) -> Result<()> {
-        for line in 0..self.status_lines.len() {
-            self.redraw_line(screen, line)?;
-        }
-        Ok(())
-    }
-
-    fn draw_line(&self, line: usize, screen: &mut impl Write, info: &str) -> Result<()> {
-        write!(
-            screen,
-            "{}{}",
-            move_to(1, line as u16),
-            Clear(ClearType::CurrentLine),
-        )?;
-
-        write!(screen, "{info}")?; // Print separator
-        Ok(())
-    }
-
     fn height(&self) -> u16 {
-        self.status_lines.len() as u16
+        self.bar.rows.len() as u16
     }
 }
 
@@ -179,13 +78,13 @@ impl UserInterface for SplitScreen {
 
         let settings = Settings::try_load()?;
 
+        self.status_area.contrast = settings.get(crate::model::HIGH_CONTRAST)?;
         // Get params in case screen resized
         let (width, height) = terminal::size()?;
         if width > 0 && height > 0 {
             self.width = width;
             self.height = height;
-            self.output_line = height - self.status_area.height() - 2;
-            self.mud_prompt_line = height - self.status_area.height() - 1;
+
             self.prompt_line = height;
 
             // Reconcile built-in top row config with current settings.
@@ -222,6 +121,14 @@ impl UserInterface for SplitScreen {
                 }
             }
             self.output_start_line = self.top_area.visible_row_count() + 1;
+            self.status_area
+                .bar
+                .rows
+                .truncate(height.saturating_sub(self.output_start_line + 2) as usize);
+            self.output_line = height
+                .saturating_sub(self.status_area.height() + 2)
+                .max(self.output_start_line);
+            self.mud_prompt_line = self.output_line + 1;
 
             write!(
                 self.screen,
@@ -402,8 +309,6 @@ impl UserInterface for SplitScreen {
                 DisableOriginMode
             )?;
         } else if reset_scroll {
-            self.status_area.set_scroll_marker(false);
-            self.status_area.redraw_line(&mut self.screen, 0)?;
         }
         self.redraw_prompt();
 
@@ -577,13 +482,6 @@ impl UserInterface for SplitScreen {
         self.redraw_top_area()
     }
 
-    fn set_status_area_height(&mut self, height: u16) -> Result<()> {
-        let height = StatusArea::clamp_height(height) as u16;
-        self.status_area
-            .set_height(height, self.height - height - PROMPT_HEIGHT);
-        self.setup()
-    }
-
     fn set_show_tags(&mut self, show: bool) -> Result<()> {
         self.show_tags = show;
         self.setup()
@@ -599,22 +497,36 @@ impl UserInterface for SplitScreen {
         self.history.set_capacity(capacity);
     }
 
-    fn set_status_line(&mut self, line: usize, info: String) -> Result<()> {
-        self.status_area.set_status_line(line, info);
-        self.status_area.redraw_line(&mut self.screen, line)?;
-        write!(self.screen, "{}", self.goto_prompt())?;
+    fn prepare_frame(&mut self, session: &crate::session::Session) {
+        let mut worlds = session.world_manager.lock().unwrap();
+        let more = if self.scroll_data.active {
+            self.history
+                .len()
+                .saturating_sub(self.scroll_data.pos + self.visible_scroll_rows() as usize)
+        } else {
+            0
+        };
+        worlds.get_active_world_mut().status.more = more;
+        self.status_area.bar = worlds.bar(&worlds.active_world, more);
+        self.status_area
+            .bar
+            .rows
+            .truncate(self.height.saturating_sub(self.output_start_line + 2) as usize);
+    }
+    fn refresh(&mut self, _session: &crate::session::Session) -> Result<()> {
+        if self.mud_prompt_line + self.status_area.height() + 1 != self.height {
+            self.setup()?;
+        }
+        self.redraw_status_area()?;
+        self.screen.flush()?;
         Ok(())
     }
-
-    fn swap_status_lines(
-        &mut self,
-        mut status_lines: Vec<Option<String>>,
-    ) -> Result<Vec<Option<String>>> {
-        status_lines.resize(self.status_area.status_lines.len(), None);
-        status_lines.truncate(self.status_area.status_lines.len());
-        let previous = std::mem::replace(&mut self.status_area.status_lines, status_lines);
-        self.redraw_status_area()?;
-        Ok(previous)
+    fn wake_after(&self) -> Option<std::time::Duration> {
+        self.status_area.bar.delay()
+    }
+    fn tick(&mut self, session: &crate::session::Session) -> Result<()> {
+        self.prepare_frame(session);
+        self.refresh(session)
     }
 
     fn set_top_line(&mut self, line: Option<String>) -> Result<()> {
@@ -719,8 +631,7 @@ impl UserInterface for SplitScreen {
             self.scroll_data.split = false;
             self.scroll_data.pos = index;
         }
-        self.status_area
-            .set_scroll_marker(self.scroll_data.active && !self.scroll_data.split);
+
         self.setup()?;
         Ok(old)
     }
@@ -761,12 +672,11 @@ impl SplitScreen {
         let (width, height) = terminal::size()?;
 
         let output_start_line = 2;
-        let status_area_height = 1;
-        let output_line = height - status_area_height - 2;
-        let mud_prompt_line = height - status_area_height - 1;
+        let output_line = height.saturating_sub(2);
+        let mud_prompt_line = height.saturating_sub(1);
         let prompt_line = height;
 
-        let status_area = StatusArea::new(status_area_height, mud_prompt_line + 1, width);
+        let status_area = StatusArea::default();
 
         Ok(Self {
             screen,
@@ -872,9 +782,30 @@ impl SplitScreen {
     }
 
     fn redraw_status_area(&mut self) -> Result<()> {
-        self.status_area.set_width(self.width);
-        self.status_area.update_pos(self.mud_prompt_line + 1);
-        self.status_area.redraw(&mut self.screen)?;
+        use ratatui_crossterm::IntoCrossterm;
+        for i in 0..self.status_area.height() {
+            write!(
+                self.screen,
+                "{}{}",
+                move_to(1, self.mud_prompt_line + 1 + i),
+                Clear(ClearType::CurrentLine)
+            )?;
+            let line = self
+                .status_area
+                .bar
+                .line(i as usize, self.width, self.status_area.contrast);
+            let base = ratatui::style::Style::new()
+                .fg(ratatui::style::Color::White)
+                .bg(if self.status_area.contrast {
+                    ratatui::style::Color::Black
+                } else {
+                    ratatui::style::Color::DarkGray
+                });
+            for span in line.spans {
+                let style: crossterm::style::ContentStyle = base.patch(span.style).into_crossterm();
+                write!(self.screen, "{}", style.apply(span.content))?;
+            }
+        }
         write!(self.screen, "{}", self.goto_prompt(),)?;
         Ok(())
     }
@@ -905,8 +836,6 @@ impl SplitScreen {
                 self.width as usize
             )?;
         } else {
-            self.status_area.set_scroll_marker(true);
-            self.status_area.redraw_line(&mut self.screen, 0)?;
             self.clear_prompt();
         }
         Ok(())
@@ -960,7 +889,9 @@ impl SplitScreen {
 
     fn scroll_range(&self) -> u16 {
         if self.scroll_data.allow_split && self.height > SCROLL_LIVE_BUFFER_SIZE * 2 {
-            self.output_line - self.output_start_line - SCROLL_LIVE_BUFFER_SIZE + 1
+            self.output_range()
+                .saturating_sub(SCROLL_LIVE_BUFFER_SIZE)
+                .max(1)
         } else {
             self.output_range()
         }
@@ -1102,54 +1033,5 @@ mod screen_test {
 
         history.set_tag_mask(TagMask::default());
         assert_eq!(history.len(), 2);
-    }
-
-    // Krendil's draw_bar tests (#1436) — preserved here to keep coverage on
-    // the StatusArea consumer of `top_area::draw_bar`. Equivalent
-    // body-level coverage on the topbar side lives in `top_area::tests`.
-
-    #[test]
-    fn test_draw_bar_pads_to_length_ignoring_escape_sequences() {
-        let mut buf = Vec::<u8>::new();
-
-        top_area::draw_bar('━', 10, 1, &mut buf, "test").unwrap();
-
-        let clean_output = String::from_utf8(buf)
-            .unwrap()
-            .as_str()
-            .printable_chars()
-            .collect::<String>();
-
-        assert_eq!(clean_output, "━ test ━━━");
-    }
-
-    #[test]
-    fn test_draw_bar_is_unbroken_for_empty_string() {
-        let mut buf = Vec::<u8>::new();
-
-        top_area::draw_bar('━', 10, 1, &mut buf, "").unwrap();
-
-        let clean_output = String::from_utf8(buf)
-            .unwrap()
-            .as_str()
-            .printable_chars()
-            .collect::<String>();
-
-        assert_eq!(clean_output, "━━━━━━━━━━");
-    }
-
-    #[test]
-    fn test_draw_bar_truncates_long_text() {
-        let mut buf = Vec::<u8>::new();
-
-        top_area::draw_bar('━', 10, 1, &mut buf, "this text is too long").unwrap();
-
-        let clean_output = String::from_utf8(buf)
-            .unwrap()
-            .as_str()
-            .printable_chars()
-            .collect::<String>();
-
-        assert_eq!(clean_output, "━ this t ━");
     }
 }

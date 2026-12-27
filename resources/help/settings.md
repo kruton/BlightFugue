@@ -49,7 +49,7 @@ Available settings are:
 - `scroll_split`        Split screen when scrolling.
 - `scroll_lock`         Set scroll position at start of text when showing long help files.
 - `tts_enabled`         Enable tts (only if compiled with TTS).
-- `reader_mode`         Switches to a screen reader friendly TUI. (Does not support `status area`).
+- `reader_mode`         Switches to a screen reader friendly TUI. (Use `/status` for a text summary).
 - `widget_mode`         Use the Ratatui screen (on by default). See `/help widgets`.
 - `high_contrast`       Use high contrast widget controls and disable transitions.
 - `reduce_motion`       Suppress widget transitions.

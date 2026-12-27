@@ -62,13 +62,10 @@ impl UiWrapper {
         drop(connection);
         let tabs = world.tab_set.lock().unwrap().list();
         let display = world.display.clone();
-        let status = world.status_lines.clone();
         let top = world.top_area.clone();
         let tags = world.tags.clone();
         let prompt = world.prompt.clone();
         drop(worlds);
-        screen.set_status_area_height(display.status_height)?;
-        screen.swap_status_lines(status)?;
         screen.replace_top_area(top)?;
         screen.set_show_tags(display.show_tags)?;
         screen.set_tag_mask(display.tag_mask);
@@ -207,10 +204,6 @@ impl UserInterface for UiWrapper {
         self.screen.clear_tags()
     }
 
-    fn set_status_area_height(&mut self, height: u16) -> Result<()> {
-        self.screen.set_status_area_height(height)
-    }
-
     fn set_show_tags(&mut self, show: bool) -> Result<()> {
         self.screen.set_show_tags(show)
     }
@@ -221,17 +214,6 @@ impl UserInterface for UiWrapper {
 
     fn set_history_capacity(&mut self, capacity: usize) {
         self.screen.set_history_capacity(capacity);
-    }
-
-    fn set_status_line(&mut self, line: usize, info: String) -> Result<()> {
-        self.screen.set_status_line(line, info)
-    }
-
-    fn swap_status_lines(
-        &mut self,
-        status_lines: Vec<Option<String>>,
-    ) -> Result<Vec<Option<String>>> {
-        self.screen.swap_status_lines(status_lines)
     }
 
     fn set_top_line(&mut self, info: Option<String>) -> Result<()> {

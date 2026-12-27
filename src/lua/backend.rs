@@ -83,8 +83,6 @@ impl ContextSender {
                     | Event::ClearPromptMask
                     | Event::UiCommand(_)
                     | Event::MudOutput(_, _)
-                    | Event::StatusAreaHeight(_)
-                    | Event::StatusLine(_, _)
                     | Event::TopLine(_)
                     | Event::SetTopRow(_, _)
                     | Event::ResetTopRow(_)

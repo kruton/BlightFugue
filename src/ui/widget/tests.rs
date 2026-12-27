@@ -66,7 +66,7 @@ fn reduced_motion_overrides_effects() {
 #[test]
 fn activity_counts_only_clear_for_visible_output_outside_the_popup() {
     let mut model = Model::new(History::for_tab(1), Options::default());
-    for n in 0..12 {
+    for n in 0..14 {
         let line = Line::from(n.to_string());
         model
             .history
@@ -80,12 +80,35 @@ fn activity_counts_only_clear_for_visible_output_outside_the_popup() {
     let size = ratatui::layout::Size::new(80, 10);
     model.picker = Some(sample());
     model.mark_visible_read(size);
-    assert_eq!(model.history.unread(), 12);
+    assert_eq!(model.history.unread(), 14);
     model.picker = None;
     model.mark_visible_read(size);
-    assert_eq!(model.history.unread(), 6);
+    assert_eq!(model.history.unread(), 7);
     model.scroll.active = true;
     model.scroll.pos = 0;
     model.mark_visible_read(size);
     assert_eq!(model.history.unread(), 0);
+}
+
+#[test]
+fn default_bar_is_above_input_without_headers() {
+    let mut model = Model::new(History::for_tab(1), Options::default());
+    let worlds = crate::session::WorldManager::new(None);
+    model.status = worlds.bar(crate::session::CONSOLE, 0);
+    assert_eq!(model.viewport(10), 7);
+    let mut terminal = ratatui::Terminal::new(TestBackend::new(40, 10)).unwrap();
+    terminal
+        .draw(|f| {
+            model.draw(f);
+        })
+        .unwrap();
+    let buffer = terminal.backend().buffer();
+    let row = |y: u16| {
+        (0..40u16)
+            .map(|x| buffer[(x, y)].symbol())
+            .collect::<String>()
+    };
+    assert!(row(0).trim().is_empty());
+    assert!(row(8).contains("[console]"));
+    assert!(row(9).starts_with("›"));
 }

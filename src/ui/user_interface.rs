@@ -58,17 +58,9 @@ pub trait UserInterface {
     fn add_tag(&mut self, proto: &str) -> Result<()>;
     fn remove_tag(&mut self, proto: &str) -> Result<()>;
     fn clear_tags(&mut self) -> Result<()>;
-    fn set_status_area_height(&mut self, height: u16) -> Result<()>;
     fn set_show_tags(&mut self, show: bool) -> Result<()>;
     fn set_tag_mask(&mut self, mask: TagMask);
     fn set_history_capacity(&mut self, capacity: usize);
-    fn set_status_line(&mut self, line: usize, info: String) -> Result<()>;
-    /// Replace all custom status lines, returning the previous contents.
-    /// Used to preserve status-area state while switching worlds.
-    fn swap_status_lines(
-        &mut self,
-        status_lines: Vec<Option<String>>,
-    ) -> Result<Vec<Option<String>>>;
     fn set_top_line(&mut self, info: Option<String>) -> Result<()>;
     /// Mutate fields on an existing top row.
     fn set_world_indicator(&mut self, text: String) -> Result<()> {

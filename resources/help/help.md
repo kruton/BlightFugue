@@ -40,7 +40,7 @@ Available topics:
 - settings
 - socket
 - spellcheck
-- status_area
+- status
 - storage
 - tabs
 - tags

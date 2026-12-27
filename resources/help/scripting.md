@@ -26,7 +26,7 @@ by typing `/help <module>`.
 - `settings`    Functions for interacting with Blightmud settings
 - `gmcp`        Functions for interacting with the Generic MUD Communication Protocol.
 - `msdp`        Functions for interacting with the Mud Server Data Protocol
-- `status_area` Functions for controlling and printing to the status bar
+- `status` Functions for controlling and printing to the status bar
 - `storage`     Functions for persisting data between script restarts or between sessions
 - `bindings`    Functions for configuring keybindings and adding new ones
 - `tasks`       Library for control of background tasks

@@ -33,6 +33,16 @@ def wait_for(text, *, input_line=False):
     raise AssertionError(f"Missing {text!r} in terminal output\n{screen}")
 
 
+def wait_status(text, *, visible=True):
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        rows = tmux("capture-pane", "-p").splitlines()
+        if (text in rows[-2]) == visible:
+            return rows
+        time.sleep(0.05)
+    raise AssertionError(f"Unexpected status for {text!r}: {rows[-4:]}")
+
+
 def expect_silence(*peers):
     readable, _, _ = select.select(peers, [], [], 0.2)
     for peer in readable:
@@ -55,7 +65,7 @@ def exercise(first, second):
     a = f"127.0.0.1:{first.getsockname()[1]}"
     b = f"127.0.0.1:{second.getsockname()[1]}"
     wait_for("[console]")
-    wait_for("BLIGHT")
+    wait_for("›", input_line=True)
     tmux("send-keys", "/set widget_mode off", "Enter")
     wait_for("widget_mode => off")
     tmux("send-keys", "/world " + a.replace(":", " "), "Enter")
@@ -217,8 +227,28 @@ def exercise_reader(a, b, first, second):
 
 def exercise_widgets(a, b, first, second):
     tmux("send-keys", "/set widget_mode on", "Enter")
-    wait_for("BLIGHT")
-    wait_for(f"[{a} connected]")
+    wait_for("›", input_line=True)
+    wait_for(f"[{a}]")
+    tmux("send-keys", "/status add hp --row 2", "Enter")
+    tmux("send-keys", '/lua ui.status.set("hp","HP 95")', "Enter")
+    rows = wait_status("HP 95")
+    assert rows[-2].strip() == "HP 95" and f"[{a}]" in rows[-3], rows
+    tmux("send-keys", "/status hide", "Enter")
+    wait_status("HP 95", visible=False)
+    tmux("send-keys", "/status show", "Enter")
+    wait_status("HP 95")
+    tmux("send-keys", "/status reset", "Enter")
+    wait_status(f"[{a}]")
+    tmux("send-keys", "/status add hp -w", "Enter")
+    wait_status("HP 95")
+    tmux("send-keys", "/status move hp 1 -w", "Enter")
+    wait_status(f"HP 95  [{a}]")
+    tmux("send-keys", "/status remove hp -w", "Enter")
+    wait_status("HP 95", visible=False)
+    tmux("send-keys", "/clock TEST -w", "Enter")
+    wait_status("TEST")
+    tmux("send-keys", "/status reset -w", "Enter")
+    wait_status("TEST", visible=False)
     tmux("send-keys", '/lua hp = ui.progress({label="Health", value=72})', "Enter")
     wait_for("Health  72 / 100")
     tmux("send-keys", "C-r", "syhlo")
@@ -227,14 +257,14 @@ def exercise_widgets(a, b, first, second):
     wait_for("Command history  Global")
     first.sendall(b"live-while-open\r\n")
     wait_for("live-while-open")
-    wait_for(f"[{a} connected +1]")
+    wait_for(f"[{a}]")
     wait_for("Command history  Global")
     tmux("send-keys", "Enter")
     wait_for("› say hello", input_line=True)
-    wait_for(f"[{a} connected]")
+    wait_for(f"[{a}]")
     expect_silence(first, second)
     tmux("send-keys", "M-Right")
-    wait_for(f"[{b} connected]")
+    wait_for(f"[{b}]")
     assert "Health  72 / 100" not in tmux("capture-pane", "-p")
     tmux("send-keys", "F4")
     wait_for("Travel menu")
@@ -261,6 +291,8 @@ def exercise_widgets(a, b, first, second):
     expect_command(first, "say hello")
     tmux("send-keys", "/set reader_mode on", "Enter")
     wait_for("reader_mode => on")
+    tmux("send-keys", "/status", "Enter")
+    wait_for(f"world [{a}]")
     tmux("send-keys", "F4")
     wait_for("[Travel menu 1/2]")
     tmux("send-keys", "C-g", "/set reader_mode off", "Enter")
@@ -268,6 +300,7 @@ def exercise_widgets(a, b, first, second):
     tmux("send-keys", "/set widget_mode off", "Enter")
     wait_for("widget_mode => off")
     wait_for(f"[{a} connected]")
+    wait_status(f"[{a}]")
     assert "BLIGHT " not in tmux("capture-pane", "-p")
     tmux("resize-window", "-x", "130", "-y", "38")
 

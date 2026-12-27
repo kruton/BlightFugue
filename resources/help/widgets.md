@@ -4,6 +4,8 @@ The Ratatui screen is on by default. Use `/set widget_mode off` for split
 mode and `/set widget_mode on` to switch back. Reader mode takes
 precedence over both. Your worlds and command drafts survive the switch.
 
+The status bar above the editor is configurable. See `/help status`.
+
 Press Ctrl-R to open command history. Type to filter, use Tab to switch
 between World and Global, and press Enter to edit the selection. Esc or
 Ctrl-G restores your draft. See `/help history` for the other keys.
@@ -14,12 +16,12 @@ use a one-line preview. Incoming text keeps arriving behind the picker.
 
 - `/set high_contrast on` uses black, white and yellow for widget controls.
 - `/set reduce_motion on` disables transitions. High contrast also disables them.
-- `/set animations off` disables the short fades on the world bar and picker.
+- `/set animations off` disables the short fades on the status bar and picker.
   The default build includes TachyonFX via the `animations` feature.
 - On Linux, build with `cargo build --features accessibility` and use
   `/set accessibility on` in widget mode to enable the experimental Molerat
   AT-SPI bridge. It exposes the command editor, latest output, world status,
-  prompt, status lines and progress bars to local assistive technology.
+  prompt, status fields and progress bars to local assistive technology.
   While a picker is open, it exposes the filter and selectable items instead.
   A client can focus or activate an item. This setting is independent of TTS.
 

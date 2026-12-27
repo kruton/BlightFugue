@@ -22,7 +22,7 @@ pub struct ReaderScreen {
     screen: Box<dyn Write>,
     history: History,
     transcript: History,
-    status_lines: Vec<Option<String>>,
+    announcements: super::status::Announcements,
     scroll_data: ScrollData,
     output_line: u16,
     prompt_line: u16,
@@ -48,7 +48,7 @@ impl ReaderScreen {
         Self {
             screen,
             transcript,
-            status_lines: Vec::new(),
+            announcements: Default::default(),
             history,
             scroll_data,
             output_line,
@@ -456,10 +456,6 @@ impl UserInterface for ReaderScreen {
         Ok(())
     }
 
-    fn set_status_area_height(&mut self, _height: u16) -> Result<()> {
-        Ok(())
-    }
-
     fn set_show_tags(&mut self, _show: bool) -> Result<()> {
         Ok(())
     }
@@ -468,20 +464,6 @@ impl UserInterface for ReaderScreen {
 
     fn set_history_capacity(&mut self, capacity: usize) {
         self.history.set_capacity(capacity);
-    }
-
-    fn set_status_line(&mut self, line: usize, info: String) -> Result<()> {
-        self.status_lines
-            .resize(self.status_lines.len().max(line + 1), None);
-        self.status_lines[line] = Some(info);
-        Ok(())
-    }
-
-    fn swap_status_lines(
-        &mut self,
-        status_lines: Vec<Option<String>>,
-    ) -> Result<Vec<Option<String>>> {
-        Ok(std::mem::replace(&mut self.status_lines, status_lines))
     }
 
     fn set_top_line(&mut self, _info: Option<String>) -> anyhow::Result<()> {
@@ -508,6 +490,22 @@ impl UserInterface for ReaderScreen {
         Ok(())
     }
 
+    fn prepare_frame(&mut self, session: &crate::session::Session) {
+        let mut worlds = session.world_manager.lock().unwrap();
+        let more = if self.scroll_data.active {
+            self.transcript
+                .len()
+                .saturating_sub(self.scroll_data.pos + self.output_line as usize)
+        } else {
+            0
+        };
+        worlds.get_active_world_mut().status.more = more;
+        let bar = worlds.bar(&worlds.active_world, more);
+        drop(worlds);
+        for (_, message, urgent) in self.announcements.changes(&bar) {
+            session.tts_ctrl.lock().unwrap().speak(&message, urgent);
+        }
+    }
     fn flush(&mut self) {
         self.screen.flush().unwrap();
     }

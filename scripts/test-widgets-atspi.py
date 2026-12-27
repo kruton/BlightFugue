@@ -52,13 +52,17 @@ def exercise():
     try:
         wait_for("[console]")
         tmux("send-keys", "/set widget_mode on", "Enter")
-        wait_for("BLIGHT")
+        wait_for("›", input_line=True)
         tmux("send-keys", "/set accessibility on", "Enter")
         wait_for("accessibility => on")
         assert find("Command").get_state_set().contains(Atspi.StateType.FOCUSED)
         tmux("send-keys", '/lua hp=ui.progress({label="Health",value=72})', "Enter")
         wait_for("Health  72 / 100")
         assert find("Health").get_current_value() == 72
+        tmux("send-keys", "/status add mana", "Enter")
+        tmux("send-keys", '/lua ui.status.set("mana",{text="MP 42",accessibility={label="Mana",role="meter",value=42,maximum=100}})', "Enter")
+        wait_for("MP 42")
+        assert find("Mana").get_current_value() == 42
         tmux("send-keys", "C-r", "widget_mode")
         wait_for("Command history")
         option = find("/set widget_mode on")
