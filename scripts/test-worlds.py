@@ -55,6 +55,9 @@ def exercise(first, second):
     a = f"127.0.0.1:{first.getsockname()[1]}"
     b = f"127.0.0.1:{second.getsockname()[1]}"
     wait_for("[console]")
+    wait_for("BLIGHT")
+    tmux("send-keys", "/set widget_mode off", "Enter")
+    wait_for("widget_mode => off")
     tmux("send-keys", "/world " + a.replace(":", " "), "Enter")
     with first.accept()[0] as first_peer:
         first_peer.settimeout(5)
@@ -128,13 +131,16 @@ def exercise_terminal_input(peer):
     expect_silence(peer)
     tmux("send-keys", "Enter")
     expect_command(peer, "say Café 世界")
+    wait_for("", input_line=True)
+    tmux("send-keys", "Enter")
+    expect_command(peer, "")
     tmux("send-keys", "C-r")
     paste("世界")
     wait_for("[World 1/1] 世界 → say Café 世界")
     tmux("send-keys", "BTab")
     wait_for("[Global 1/1] 世界")
     tmux("send-keys", "Escape")
-    wait_for("say Café 世界", input_line=True)
+    wait_for("", input_line=True)
     expect_silence(peer)
 
 

@@ -815,7 +815,7 @@ impl EventHandler {
                 crate::ui::CommandBuffer::new(
                     self.session.tts_ctrl.clone(),
                     self.session.lua_script.clone(),
-                    true,
+                    crate::model::DEFAULT_LAST_COMMAND,
                 )
             });
         buffer.cancel_preview();
@@ -955,7 +955,7 @@ impl EventHandler {
                                             crate::ui::CommandBuffer::new(
                                                 self.session.tts_ctrl.clone(),
                                                 self.session.lua_script.clone(),
-                                                true,
+                                                crate::model::DEFAULT_LAST_COMMAND,
                                             )
                                         });
                                         draft.restore_submission(line.line());
@@ -1350,7 +1350,7 @@ impl EventHandler {
                             crate::ui::CommandBuffer::new(
                                 self.session.tts_ctrl.clone(),
                                 self.session.lua_script.clone(),
-                                true,
+                                crate::model::DEFAULT_LAST_COMMAND,
                             )
                         });
                         if let Event::SetPromptMask(mask) = event {

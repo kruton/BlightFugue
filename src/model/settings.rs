@@ -23,6 +23,7 @@ pub const COMMAND_SEARCH: &str = "command_search";
 pub const SMART_HISTORY: &str = "smart_history";
 pub const ECHO_INPUT: &str = "echo_input";
 pub const LAST_COMMAND: &str = "last_command";
+pub(crate) const DEFAULT_LAST_COMMAND: bool = false;
 
 pub const KEEPALIVE_ENABLED: &str = "keepalive_enabled";
 pub const LOG_TIMESTAMPS: &str = "log_timestamps";
@@ -96,13 +97,13 @@ impl Default for Settings {
         settings.insert(COMMAND_SEARCH.to_string(), false);
         settings.insert(SMART_HISTORY.to_string(), false);
         settings.insert(ECHO_INPUT.to_string(), true);
-        settings.insert(LAST_COMMAND.to_string(), true);
+        settings.insert(LAST_COMMAND.to_string(), DEFAULT_LAST_COMMAND);
         settings.insert(KEEPALIVE_ENABLED.to_string(), true);
         settings.insert(LOG_TIMESTAMPS.to_string(), false);
         settings.insert(TAB_INDICATOR_VISIBLE.to_string(), true);
         settings.insert(TAB_INDICATOR_BRAND.to_string(), true);
         settings.insert(TAB_INDICATOR_INLINE.to_string(), false);
-        settings.insert(WIDGET_MODE.into(), false);
+        settings.insert(WIDGET_MODE.into(), true);
         settings.insert(ANIMATIONS.into(), true);
         settings.insert(REDUCE_MOTION.into(), false);
         settings.insert(HIGH_CONTRAST.into(), false);
@@ -117,11 +118,8 @@ impl SaveData for Settings {
     }
 
     fn on_load(&mut self) {
-        let default = Self::default();
-        if default.settings.len() != self.settings.len() {
-            for (key, val) in default.settings {
-                self.settings.entry(key).or_insert(val);
-            }
+        for (key, val) in Self::default().settings {
+            self.settings.entry(key).or_insert(val);
         }
     }
 
@@ -139,6 +137,31 @@ impl From<HashMap<String, bool>> for Settings {
 #[cfg(test)]
 mod settings_test {
     use super::*;
+
+    #[test]
+    fn default_screen_and_command_replay() {
+        let mut old = Settings::default();
+        old.settings.remove(WIDGET_MODE);
+        old.settings.remove(LAST_COMMAND);
+        old.settings.insert("obsolete_setting".into(), true);
+        old.settings.insert("another_old_setting".into(), false);
+        old.on_load();
+        for settings in [Settings::default(), old] {
+            assert!(settings.get(WIDGET_MODE).unwrap());
+            assert!(!settings.get(LAST_COMMAND).unwrap());
+        }
+    }
+
+    #[test]
+    fn saved_screen_and_replay_preferences_override_defaults() {
+        let mut settings = Settings::from(HashMap::from([
+            (WIDGET_MODE.into(), false),
+            (LAST_COMMAND.into(), true),
+        ]));
+        settings.on_load();
+        assert!(!settings.get(WIDGET_MODE).unwrap());
+        assert!(settings.get(LAST_COMMAND).unwrap());
+    }
 
     #[test]
     fn get_settings() {

@@ -496,7 +496,7 @@ impl SessionBuilder {
             save_history: false,
             headless: false,
             echo_input: true,
-            last_command: true,
+            last_command: crate::model::DEFAULT_LAST_COMMAND,
             log_timestamps: false,
             codec: None,
         }

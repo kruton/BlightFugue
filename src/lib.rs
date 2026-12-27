@@ -378,7 +378,7 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
                         ui::CommandBuffer::new(
                             session.tts_ctrl.clone(),
                             session.lua_script.clone(),
-                            true,
+                            crate::model::DEFAULT_LAST_COMMAND,
                         )
                     });
                     match event {

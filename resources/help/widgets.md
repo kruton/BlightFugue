@@ -1,7 +1,7 @@
 # Widgets
 
-Use `/set widget_mode on` to switch to the Ratatui screen. Use
-`/set widget_mode off` to return to split mode. Reader mode takes
+The Ratatui screen is on by default. Use `/set widget_mode off` for split
+mode and `/set widget_mode on` to switch back. Reader mode takes
 precedence over both. Your worlds and command drafts survive the switch.
 
 Press Ctrl-R to open command history. Type to filter, use Tab to switch

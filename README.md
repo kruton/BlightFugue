@@ -56,7 +56,7 @@ me to the word **blight** and here we are.
 - Tab completion
 - Split view when scrolling
 - Screen reader friendly mode
-- Optional [Ratatui screen](resources/help/widgets.md) with searchable lists, progress bars and experimental Linux AT-SPI support. Enable it with `/set widget_mode on`.
+- Default [Ratatui screen](resources/help/widgets.md) with searchable lists, progress bars and experimental Linux AT-SPI support. Use `/set widget_mode off` for split mode.
 
 ## Demo
 
@@ -104,7 +104,7 @@ switching, draft restoration, picker navigation, and output routing against two 
 The test uses a temporary profile via `BLIGHTMUD_DEBUG_DIR` in debug builds.
 
 For the experimental Linux screen reader bridge, build with
-`cargo build --features accessibility`, enable widget mode, then enter
+`cargo build --features accessibility`, then enter
 `/set accessibility on`. The optional `/usr/bin/python3 scripts/test-widgets-atspi.py`
 smoke test uses tmux, PyGObject and a private AT-SPI bus to verify focus, progress
 values and selection. See [widgets](resources/help/widgets.md) for Lua examples.
