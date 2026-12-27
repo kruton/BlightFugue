@@ -72,7 +72,9 @@ local function run(command)
         else
             row = row or layout.rows[#layout.rows]
             local format = not op or op == "on"
-            row[i or #row+1] = {field="clock", align="right", format=format and "%H:%M" or table.concat(args," ",2)}
+            local clock = row[i] or {field="clock", align="right"}
+            clock.format = format and "%H:%M" or table.concat(args," ",2)
+            row[i or #row+1] = clock
         end
     elseif not op then
         local text = status.describe()

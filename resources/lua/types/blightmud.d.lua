@@ -1204,6 +1204,7 @@ function WidgetProgress:close() end
 ---@field accessibility? StatusAccessibility
 
 ---@class StatusField: StatusValue
+---@field compact? boolean Use a short world name with ! when disconnected
 ---@field field? string
 ---@field align? "left"|"right"
 ---@field width? integer

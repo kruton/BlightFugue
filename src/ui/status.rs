@@ -26,12 +26,16 @@ pub struct State {
 pub fn defaults() -> Layout {
     Layout {
         rows: vec![vec![
-            serde_json::json!({"field":"world","fg":"cyan","bold":true}),
-            serde_json::json!({"field":"tab"}),
-            serde_json::json!({"field":"more","fg":"yellow"}),
-            serde_json::json!({"field":"active","fg":"green"}),
-            serde_json::json!({"field":"log"}),
-            serde_json::json!({"field":"clock","align":"right"}),
+            serde_json::json!({"field":"more","padding":1,"fg":"#ffce85","bg":"#483424","bold":true}),
+            serde_json::json!({"field":"world","compact":true,"padding":1,"fg":"#58deca","bg":"#183e48","bold":true}),
+            serde_json::json!({"field":"tab","fg":"#ceddee"}),
+            serde_json::json!({"field":"read","align":"right"}),
+            serde_json::json!({"field":"active","align":"right","fg":"#ffce85","bold":true}),
+            serde_json::json!({"field":"log","align":"right","fg":"#83e6aa"}),
+            serde_json::json!({"field":"mail","align":"right"}),
+            serde_json::json!({"field":"insert","align":"right"}),
+            serde_json::json!({"field":"kbnum","align":"right"}),
+            serde_json::json!({"field":"clock","align":"right","fg":"#bdc1ff","bold":true}),
         ]],
         hidden: false,
     }
@@ -345,7 +349,11 @@ impl Bar {
             items.iter().map(|i| i.size()).sum::<usize>() + items.len().saturating_sub(1) * 2
         };
         while items.len() > 1 && total(&items) > width {
-            let Some(i) = items.iter().rposition(|i| i.key != "world") else {
+            let Some(i) = items
+                .iter()
+                .rposition(|i| i.key != "world" && i.key != "clock")
+                .or_else(|| items.iter().rposition(|i| i.key != "world"))
+            else {
                 break;
             };
             items.remove(i);
@@ -455,7 +463,11 @@ impl WorldManager {
             let mut items = vec![];
             for field in row {
                 let key = field["field"].as_str().unwrap_or("");
+                let compact = field["compact"] == true;
                 let text = match key {
+                    "world" if compact && name == CONSOLE => "(no world)".into(),
+                    "world" if compact && !connected => format!("!{label}"),
+                    "world" if compact => label.to_owned(),
                     "" => field["text"].as_str().unwrap_or("").to_owned(),
                     "world" if matches!(state, "" | "connected") => format!("[{label}]"),
                     "world" => format!("[{label} {state}]"),
@@ -572,10 +584,31 @@ mod tests {
         let mut wm = WorldManager::new(None);
         let bar = wm.bar(CONSOLE, 3);
         assert!(bar.delay().unwrap() <= Duration::from_secs(60));
-        let line = bar.line(0, 60, false);
-        assert_eq!(line.width(), 60);
-        assert!(line.to_string().starts_with("[console]  More 3"));
-        assert_eq!(bar.line(0, 6, false).to_string(), "[conso");
+        assert_eq!(bar.rows.len(), 1);
+        let line = bar.line(0, 80, false);
+        assert_eq!(line.width(), 80);
+        assert!(line.to_string().starts_with(" More 3    (no world) "));
+        assert!(line
+            .to_string()
+            .ends_with(&bar.rows[0].last().unwrap().value));
+        assert_eq!(bar.line(0, 6, false).to_string(), " (no w");
+        let idle = wm.bar(CONSOLE, 0);
+        assert!(idle
+            .line(0, 80, false)
+            .to_string()
+            .starts_with(" (no world) "));
+        wm.ensure_world("other", None);
+        wm.worlds.get_mut("other").unwrap().unread_prompt = true;
+        let active = wm.bar(CONSOLE, 0).line(0, 80, false).to_string();
+        assert!(active[60..].contains("Active 1"));
+        assert!(wm
+            .bar("other", 0)
+            .line(0, 80, false)
+            .to_string()
+            .starts_with(" !other "));
+        for width in 1..=120 {
+            assert!(bar.line(0, width, false).width() <= width as usize);
+        }
         wm.status.layout = Some(Layout {
             hidden: true,
             ..defaults()

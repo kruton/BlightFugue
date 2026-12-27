@@ -50,7 +50,7 @@ def exercise():
     binary = Path(os.environ.get("CARGO_TARGET_DIR", "target")) / "debug/blightmud"
     tmux("new-session", "-d", "-x", "100", "-y", "28", str(binary), "--no-update-check")
     try:
-        wait_for("[console]")
+        wait_for(" (no world) ")
         tmux("send-keys", "/set widget_mode on", "Enter")
         wait_for("›", input_line=True)
         tmux("send-keys", "/set accessibility on", "Enter")

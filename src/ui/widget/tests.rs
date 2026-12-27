@@ -109,6 +109,10 @@ fn default_bar_is_above_input_without_headers() {
             .collect::<String>()
     };
     assert!(row(0).trim().is_empty());
-    assert!(row(8).contains("[console]"));
+    assert!(row(8).starts_with(" (no world) "));
+    use ratatui::style::Color;
+    assert_eq!(buffer[(1, 8)].fg, Color::Rgb(88, 222, 202));
+    assert_ne!(buffer[(1, 8)].bg, buffer[(15, 8)].bg);
+    assert_eq!(buffer[(39, 8)].fg, Color::Rgb(189, 193, 255));
     assert!(row(9).starts_with("›"));
 }

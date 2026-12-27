@@ -4,9 +4,23 @@ Widget and split modes display the status bar above your input. Type
 `/status` in any mode for a text summary. Reader mode keeps the bar
 out of the transcript.
 
-The default row shows the foreground world, current tab when multiple
-tabs exist, lines below the scrollback viewport, number of other worlds
-with activity, logging state and local time. Quiet indicators disappear.
+The default uses a single row inspired by TinyFugue. At 80 columns
+it looks like this when idle and when there is activity.
+
+```text
+ (no world)                                                                11:58
+ More 12    Aardwolf                                        Active 2  Log  11:58
+```
+
+The teal badge shows the foreground world. The default world field uses
+`compact = true` to mark a disconnected world with a leading `!`. The
+active tab appears alongside it when multiple tabs are open. `More`
+counts lines below the scrollback view. On the right, `Active` counts
+other worlds with activity, `Log` indicates logging and the clock shows
+local time. Inactive fields take up no space.
+
+Scripts can populate `read`, `mail`, `insert` and `kbnum` with
+`ui.status.set()`.
 
 ## Commands
 
