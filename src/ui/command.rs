@@ -139,7 +139,32 @@ impl CommandBuffer {
         }
     }
 
+    pub(crate) fn sync_dialog(&mut self, session: &Session) -> bool {
+        if self.preview.is_some() {
+            return false;
+        }
+        let next = session
+            .world_manager
+            .lock()
+            .unwrap()
+            .get_active_world()
+            .dialog
+            .clone();
+        let changed = self.picker.is_some() || next.is_some();
+        self.picker = next;
+        changed
+    }
+
     pub(crate) fn display_input(&self) -> (String, usize) {
+        if let Some(p) = self.picker.as_ref().filter(|p| p.controls.is_some()) {
+            let item = p
+                .selected
+                .and_then(|i| p.items.get(i))
+                .or(p.items.first())
+                .map_or("", String::as_str);
+            let line = format!("[{}] {item}", p.title).replace(char::is_control, " ");
+            return (line.clone(), line.chars().count());
+        }
         if let Some(preview) = &self.preview {
             return preview.clone();
         }
@@ -162,7 +187,10 @@ impl CommandBuffer {
     }
 
     fn preview_key(&mut self, key: &Input, script: &Arc<Mutex<LuaScript>>) -> Option<Event> {
-        self.preview.as_ref()?;
+        let dialog = self.picker.as_ref().is_some_and(|p| p.controls.is_some());
+        if !dialog {
+            self.preview.as_ref()?;
+        }
         let target;
         let (name, paste) = match key {
             Input::PickerAction {
@@ -176,7 +204,7 @@ impl CommandBuffer {
             }
             Input::Char(c) => (c.to_string(), None),
             Input::Paste(text) => ("paste".into(), Some(text.as_str())),
-            Input::Key(name) if name == "ctrl-g" => {
+            Input::Key(name) if name == "ctrl-g" && !dialog => {
                 self.cancel_preview();
                 return Some(Event::RefreshInput);
             }
@@ -184,6 +212,10 @@ impl CommandBuffer {
             Input::Key(name) => (name.clone(), None),
             _ => return None,
         };
+        if dialog {
+            script.lock().unwrap().dialog_key(&name, paste);
+            return Some(Event::RefreshInput);
+        }
         let response = script.lock().unwrap().input_key(&name, paste);
         match response {
             Some((text, Some(cursor), picker)) => {
@@ -765,8 +797,13 @@ fn handle_script_ui_io(
 fn edit_input(
     session: &Session,
     buffer: &mut CommandBuffer,
-    input: Input,
+    mut input: Input,
 ) -> anyhow::Result<Option<Event>> {
+    if let Input::Paste(s) = &mut input {
+        if !buffer.picker.as_ref().is_some_and(|p| p.controls.is_some()) {
+            *s = s.replace('\n', " ");
+        }
+    }
     let writer = &session.main_writer;
     let script = &session.lua_script;
     if let Input::Mouse(mouse) = input {
@@ -850,6 +887,7 @@ pub(super) fn handle_input(session: &Session, input: Input) -> anyhow::Result<()
 
         _ => {
             let mut buffer = session.command_buffer.lock().unwrap();
+            buffer.sync_dialog(session);
             if let Input::PickerAction { picker, .. } = &input {
                 if !buffer
                     .picker
@@ -1093,12 +1131,12 @@ mod command_test {
             draft.set("ab".into());
             draft.set_pos(1);
         }
-        super::handle_input(&session, Input::Paste("é界".into())).unwrap();
+        super::handle_input(&session, Input::Paste("é\n界".into())).unwrap();
         let draft = session.command_buffer.lock().unwrap();
-        assert_eq!(draft.get_buffer(), "aé界b");
-        assert_eq!(draft.get_pos(), 3);
+        assert_eq!(draft.get_buffer(), "aé 界b");
+        assert_eq!(draft.get_pos(), 4);
         assert!(
-            matches!(rx.try_recv().unwrap(), Event::Owned(_,_,_,event) if matches!(*event, Event::UserInputBuffer(_, 3)))
+            matches!(rx.try_recv().unwrap(), Event::Owned(_,_,_,event) if matches!(*event, Event::UserInputBuffer(_, 4)))
         );
         assert!(rx.try_recv().is_err());
     }

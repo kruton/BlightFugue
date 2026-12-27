@@ -223,6 +223,7 @@ impl UserInterface for WidgetScreen {
         buffer.popup_enabled = self.size.width >= 20 && self.model.viewport(self.height()) >= 3;
         self.model.suggestions = buffer.suggestions(Some(&session.active_world_name()));
         self.model.selected_suggestion = buffer.selected_suggestion;
+        buffer.sync_dialog(session);
         let picker = buffer.picker.clone();
         if picker.is_some() || self.model.picker.is_some() {
             self.model.input = if picker.is_some() && super::render::fits_picker(self.size) {

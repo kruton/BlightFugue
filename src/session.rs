@@ -69,6 +69,7 @@ pub struct World {
     pub connecting: bool,
     pub close_requested: bool,
     pub unread_prompt: bool,
+    pub dialog: Option<Arc<crate::ui::widget::Picker>>,
     pub gauges: std::collections::BTreeMap<String, crate::ui::widget::Gauge>,
     pub status: crate::ui::status::State,
 }
@@ -110,6 +111,7 @@ impl World {
             connecting: false,
             close_requested: false,
             unread_prompt: false,
+            dialog: None,
             gauges: Default::default(),
             status: Default::default(),
         }

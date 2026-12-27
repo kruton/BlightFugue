@@ -1267,7 +1267,64 @@ function StatusLib.describe() end
 ---@field close fun()
 ---@field only fun()
 
+---@class DialogControl
+---@field id? string
+---@field label? string
+---@field value? any
+---@field items? string[]
+---@field min? number
+---@field max? number
+---@field step? number
+---@field enabled? boolean
+---@field visible? boolean
+---@field children? DialogControl[]
+
+---@class DialogEvent
+---@field type "change"|"click"|"focus"|"cancel"
+---@field window DialogWindow
+---@field id? string
+---@field value? any
+---@field index? integer
+
+---@class DialogWindow
+---@field title string
+---@field width integer
+---@field help? string
+---@field show fun(self: DialogWindow)
+---@field close fun(self: DialogWindow)
+---@field refresh fun(self: DialogWindow)
+---@field focus fun(self: DialogWindow, id: string)
+---@field get fun(self: DialogWindow, id: string): any
+---@field values fun(self: DialogWindow): table<string,any>
+---@field set fun(self: DialogWindow, id: string, value: any)
+---@field update fun(self: DialogWindow, id: string, patch: DialogControl)
+---@field add fun(self: DialogWindow, control: DialogControl, parent_id?: string)
+---@field remove fun(self: DialogWindow, id: string)
+---@field on_event fun(self: DialogWindow, callback: fun(event: DialogEvent))
+---@field on_change fun(self: DialogWindow, id: string, callback: fun(value: any, window: DialogWindow, event: DialogEvent))
+---@field on_click fun(self: DialogWindow, id: string, callback: fun(window: DialogWindow, event: DialogEvent))
+
 ---@class WidgetLib
+---@field window fun(opts?: {title?: string, width?: integer, help?: string, children?: DialogControl[]}): DialogWindow
+---@field row fun(children: DialogControl[]): DialogControl
+---@field label fun(opts: string|DialogControl): DialogControl
+---@field separator fun(): DialogControl
+---@field frame fun(opts: DialogControl): DialogControl
+---@field button fun(opts: DialogControl): DialogControl
+---@field checkbox fun(opts: DialogControl): DialogControl
+---@field input fun(opts: DialogControl): DialogControl
+---@field textarea fun(opts: DialogControl): DialogControl
+---@field password fun(opts: DialogControl): DialogControl
+---@field choice fun(opts: DialogControl): DialogControl
+---@field radio fun(opts: DialogControl): DialogControl
+---@field listbox fun(opts: DialogControl): DialogControl
+---@field spinner fun(opts: DialogControl): DialogControl
+---@field scale fun(opts: DialogControl): DialogControl
+---@field menu fun(opts: DialogControl): DialogControl
+---@field notebook fun(opts: DialogControl): DialogControl
+---@field tree fun(opts: DialogControl): DialogControl
+---@field image fun(opts: DialogControl): DialogControl
+---@field datum fun(opts: DialogControl): DialogControl
 ---@field panes PaneLib
 ---@field commands string[] Slash command names for the default suggestion provider
 ---@field status StatusLib

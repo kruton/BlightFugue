@@ -495,6 +495,10 @@ impl UserInterface for ReaderScreen {
             let mut buffer = session.command_buffer.lock().unwrap();
             buffer.popup_enabled = false;
             buffer.mouse = Default::default();
+            if buffer.sync_dialog(session) {
+                let (input, pos) = buffer.display_input();
+                self.print_prompt_input(&input, pos);
+            }
         }
         let mut worlds = session.world_manager.lock().unwrap();
         worlds.panes.views.clear();

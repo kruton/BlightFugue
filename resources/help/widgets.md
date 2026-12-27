@@ -113,6 +113,97 @@ A click passes `click` and the clicked index, or `outside` for dismissal.
   While a picker is open, it exposes the filter and selectable items instead.
   A client can focus or activate an item. This setting is independent of TTS.
 
+## Lua dialogs
+
+Use `ui.window` to build a form in the current world. A key binding, timer,
+trigger or protocol handler can show it. The window captures input while
+the world keeps receiving output. Switching worlds preserves the form
+and the original command draft. Closing a window reveals the previous
+window in that world. Reloading a world's scripts clears its dialogs.
+
+```lua
+blight.bind("f6", function()
+    local form = ui.window({
+        title = "Profile", width = 54,
+        children = {
+            ui.input({id="name", label="Display name"}),
+            ui.textarea({id="bio", label="Bio"}),
+            ui.checkbox({id="public", label="Public profile"}),
+            ui.choice({id="color", label="Color", items={"Blue", "Green"}}),
+            ui.label({id="error", label=""}),
+            ui.row({
+                ui.button({id="save", label="Save"}),
+                ui.button({id="cancel", label="Cancel"})
+            })
+        }
+    })
+    form:on_click("save", function()
+        local values = form:values()
+        if not values.name:match("%S") then
+            form:update("error", {label="Enter a display name"})
+            form:focus("name")
+            return
+        end
+        print("Selected " .. values.name .. " in " .. values.color)
+        form:close()
+    end)
+    form:on_click("cancel", function() form:close() end)
+    form:show()
+end)
+```
+
+Use Tab and Shift-Tab to move focus. Click a control or press Enter
+to activate it. Space toggles a checkbox. Arrow keys and the wheel
+change choices and numbers. In a text area, Enter inserts a newline
+and Up and Down move between lines. Esc, Ctrl-C or Ctrl-G dismisses
+the top dialog. In reader mode, split mode and very small terminals
+the input line shows the focused field. World navigation shortcuts
+remain available.
+
+### Controls
+
+Pass a table to each constructor. Give interactive controls unique
+string IDs. Use `label` for the caption, `value` for the initial value,
+`visible=false` to hide a control or `enabled=false` to skip it.
+Controls stack vertically. `ui.row({ ... })` arranges short controls
+side by side and wraps on narrow terminals.
+
+- `ui.label("text")`, `ui.separator()` and `ui.frame({id="group", label="Title", children={...}})`
+  provide text, rules and groups. Hiding or removing a frame includes its children.
+- `ui.input`, `ui.password` and `ui.textarea` edit strings. Passwords are
+  masked in the terminal and accessibility tree. Lua receives the actual
+  value. Avoid logging it or sending the whole form indiscriminately.
+- `ui.button` fires a click. `ui.checkbox` holds a boolean.
+- `ui.choice`, `ui.radio`, `ui.listbox` and `ui.menu` select one string from
+  `items`. The value defaults to the first string. `ui.spinner` and
+  `ui.scale` take numeric `min`, `max` and `step` (defaults 0, 100 and 1).
+- `ui.datum` holds a hidden value. `ui.image` displays its text label.
+  `ui.tree` displays a flat list of strings, which can include indentation.
+  `ui.notebook` is a page selector. Use change callbacks to replace the
+  tree items or show and hide frames for each page.
+
+### Methods and events
+
+- `show()`, `close()` and `focus(id)` control the window. Change its
+  `title`, `width` or footer `help` and call `refresh()` to redraw.
+- `add(control, parent_id)` appends a control. The parent ID is optional.
+  `remove(id)` removes it. `update(id, {items={"A","B"}, value="B"})`
+  changes options. `set(id, value)` changes just the value.
+- `get(id)` reads a value. `values()` returns values keyed by ID.
+- `on_change(id, function(value, window, event) ... end)` observes user edits.
+  Programmatic updates are silent, so a server update does not echo back.
+- `on_click(id, function(window, event) ... end)` handles activation.
+  Buttons stay open until the callback closes the window.
+- `on_event(function(event) ... end)` receives `focus`, `change`, `click`
+  and `cancel` events in the owning world. Events include `type`, `window`
+  and, where applicable, `id`, `value` and the one-based choice `index`.
+  Calling `close()` directly does not emit a cancellation.
+
+A protocol adapter can keep a table of windows by world and dialog ID,
+map incoming data to these constructors, and translate events to replies.
+Blightmud does not negotiate a GUI protocol or evaluate server-supplied code
+through this API.
+
 ## Lua lists
 
 Open a list from a foreground key binding. Returning a string from

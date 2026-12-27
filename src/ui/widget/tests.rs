@@ -3,6 +3,8 @@ use ratatui::backend::TestBackend;
 
 pub(super) fn sample() -> Arc<Picker> {
     Arc::new(Picker {
+        controls: None,
+        width: None,
         title: "History".into(),
         scope: "Global".into(),
         query: "ca".into(),

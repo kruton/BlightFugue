@@ -313,6 +313,24 @@ impl UserData for Blight {
             Ok(())
         });
         methods.add_function(
+            "_dialog",
+            |ctx, (owner, view): (String, Option<crate::ui::widget::Picker>)| {
+                let backend: super::backend::Backend = ctx.named_registry_value(BACKEND)?;
+                let manager = backend
+                    .writer
+                    .world_manager
+                    .as_ref()
+                    .ok_or_else(|| mlua::Error::runtime("dialogs require a world"))?;
+                let mut wm = manager.lock().unwrap();
+                let world = wm
+                    .worlds
+                    .get_mut(&owner)
+                    .ok_or_else(|| mlua::Error::runtime("dialog world closed"))?;
+                world.dialog = view.map(Arc::new);
+                Ok(())
+            },
+        );
+        methods.add_function(
             "capture_input",
             |ctx,
              (handler, text, cursor, picker): (

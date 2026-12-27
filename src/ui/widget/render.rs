@@ -22,6 +22,7 @@ pub(crate) struct MouseTargets {
 pub(crate) struct Popup {
     pub area: Rect,
     pub rows: Rect,
+    cells: Vec<(Rect, usize)>,
     pub first: usize,
     pub kind: PopupKind,
 }
@@ -33,6 +34,13 @@ pub(crate) enum PopupKind {
 
 impl Popup {
     pub fn index(&self, x: u16, y: u16) -> Option<usize> {
+        if !self.cells.is_empty() {
+            return self
+                .cells
+                .iter()
+                .find(|(r, _)| r.contains((x, y).into()))
+                .map(|(_, i)| *i);
+        }
         self.rows
             .contains((x, y).into())
             .then(|| self.first + usize::from(y - self.rows.y))
@@ -507,11 +515,125 @@ impl Model {
             area: popup,
             rows: inner,
             first,
+            cells: vec![],
             kind: PopupKind::Suggestions(self.suggestions.clone()),
         })
     }
 
+    fn draw_dialog(
+        &self,
+        frame: &mut Frame,
+        picker: &Arc<Picker>,
+        controls: &[super::Control],
+    ) -> Popup {
+        let area = frame.area();
+        let (accent, bg, fg) = self.palette();
+        let width = picker.width.unwrap_or(60).max(20).min(area.width - 2);
+        let columns = usize::from((width - 2) / 16).max(1);
+        let mut lines: Vec<std::ops::Range<usize>> = Vec::new();
+        for (i, c) in controls.iter().enumerate() {
+            if let Some(line) = lines
+                .last_mut()
+                .filter(|line| c.join && line.len() < columns)
+            {
+                line.end += 1;
+            } else {
+                lines.push(i..i + 1);
+            }
+        }
+        let height = (lines.len().clamp(1, usize::from(area.height - 5)) + 3) as u16;
+        let popup = Rect::new(
+            (area.width - width) / 2,
+            (area.height - height) / 2,
+            width,
+            height,
+        );
+        let panel = Style::new().fg(fg).bg(bg);
+        let block = Block::default()
+            .borders(Borders::ALL)
+            .border_type(BorderType::Rounded)
+            .border_style(panel.fg(accent))
+            .style(panel)
+            .title(format!(" {} ", plain(&picker.title)));
+        let inner = block.inner(popup);
+        frame.render_widget(Clear, popup);
+        frame.render_widget(block, popup);
+        let capacity = usize::from(inner.height - 1);
+        let active = lines
+            .iter()
+            .position(|line| picker.selected.is_some_and(|i| line.contains(&i)))
+            .unwrap_or(0);
+        let first = active
+            .saturating_sub(capacity / 2)
+            .min(lines.len().saturating_sub(capacity));
+        let mut cells = vec![];
+        for (y, line) in lines.iter().skip(first).take(capacity).enumerate() {
+            let boundary = |n: usize| inner.x + (n * usize::from(inner.width) / line.len()) as u16;
+            for (col, i) in line.clone().enumerate() {
+                let c = &controls[i];
+                let r = Rect::new(
+                    boundary(col),
+                    inner.y + y as u16,
+                    boundary(col + 1) - boundary(col),
+                    1,
+                );
+                cells.push((r, i));
+                let selected = picker.selected == Some(i);
+                let style = if selected {
+                    panel.fg(bg).bg(accent).bold()
+                } else if c.kind == "frame" {
+                    panel.fg(accent).bold()
+                } else {
+                    panel
+                };
+
+                let prefix = if selected { " › " } else { "   " };
+                if matches!(c.kind.as_str(), "input" | "password" | "textarea") {
+                    let label = format!("{prefix}{}: ", plain(&c.label));
+                    let w = label.width().min(usize::from(r.width / 2)) as u16;
+                    frame.render_widget(
+                        Paragraph::new(label).style(style),
+                        Rect::new(r.x, r.y, w, 1),
+                    );
+                    editor(
+                        frame,
+                        Rect::new(r.x + w, r.y, r.width - w, 1),
+                        &plain(&c.value),
+                        c.cursor.unwrap_or(0),
+                        style.underlined(),
+                        selected,
+                    );
+                } else {
+                    let item = picker.items.get(i).map_or("", String::as_str);
+                    frame.render_widget(
+                        Paragraph::new(format!("{prefix}{}", plain(item))).style(style),
+                        r,
+                    );
+                }
+            }
+        }
+        frame.render_widget(
+            Paragraph::new(plain(&picker.help)).style(panel.fg(accent)),
+            row(inner, inner.bottom() - 1),
+        );
+        Popup {
+            area: popup,
+            rows: Rect::new(
+                inner.x,
+                inner.y,
+                inner.width,
+                capacity.min(controls.len()) as u16,
+            ),
+            first,
+            cells,
+            kind: PopupKind::Picker(picker.clone()),
+        }
+    }
+
     fn draw_picker(&self, frame: &mut Frame, picker: &Arc<Picker>) -> Popup {
+        if let Some(controls) = &picker.controls {
+            return self.draw_dialog(frame, picker, controls);
+        }
         let area = frame.area();
         let (accent, bg, fg) = self.palette();
         let width = (area.width.saturating_sub(4)).min(76);
@@ -594,6 +716,7 @@ impl Model {
                 capacity.min(picker.items.len()) as u16,
             ),
             first,
+            cells: vec![],
             kind: PopupKind::Picker(picker.clone()),
         }
     }

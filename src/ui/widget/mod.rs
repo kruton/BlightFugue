@@ -17,7 +17,32 @@ mod accessibility;
 mod tests;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Control {
+    pub kind: String,
+    pub join: bool,
+    pub label: String,
+    pub value: String,
+    pub cursor: Option<usize>,
+    pub enabled: bool,
+}
+impl mlua::FromLua for Control {
+    fn from_lua(value: mlua::Value, lua: &mlua::Lua) -> mlua::Result<Self> {
+        let t = mlua::Table::from_lua(value, lua)?;
+        Ok(Self {
+            kind: t.get("kind")?,
+            join: t.get("join")?,
+            label: t.get("label")?,
+            value: t.get("value")?,
+            cursor: t.get("cursor")?,
+            enabled: t.get("enabled")?,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Picker {
+    pub controls: Option<Vec<Control>>,
+    pub width: Option<u16>,
     pub title: String,
     pub scope: String,
     pub query: String,
@@ -35,6 +60,8 @@ impl mlua::FromLua for Picker {
             .checked_sub(1)
             .filter(|&i| i < items.len());
         Ok(Self {
+            controls: table.get("controls")?,
+            width: table.get("width")?,
             title: table.get("title")?,
             query: table.get("query")?,
             scope: table.get("scope")?,

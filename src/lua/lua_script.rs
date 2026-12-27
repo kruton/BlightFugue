@@ -260,6 +260,7 @@ fn create_lua_state(builder: LuaScriptBuilder, store: Option<Store>, next_timer_
             "telnet_charset.lua",
             "status.lua",
             "panes.lua",
+            "dialogs.lua",
             "naws.lua",
         );
 
@@ -313,6 +314,11 @@ impl LuaScript {
                     .ok()
                     .and_then(|b| b.world_manager_ref())
             });
+        if let Some(manager) = &world_manager {
+            for world in manager.lock().unwrap().worlds.values_mut() {
+                world.dialog = None;
+            }
+        }
         let builder = LuaScriptBuilder {
             writer: self.writer.clone(),
             dimensions,
@@ -522,6 +528,7 @@ impl LuaScript {
         if let Some(wm) = backend.writer.world_manager.as_ref() {
             if let Some(world) = wm.lock().unwrap().worlds.get_mut(world) {
                 world.scope_epoch += 1;
+                world.dialog = None;
                 world.gauges.clear();
                 world.status = Default::default();
             }
@@ -869,6 +876,14 @@ impl LuaScript {
 
     pub(crate) fn clear_input_handler(&self) {
         self.exec_lua(&mut || self.state.unset_named_registry_value(INPUT_HANDLER));
+    }
+
+    pub(crate) fn dialog_key(&self, key: &str, data: Option<&str>) {
+        let _ = self.with_world(self.displayed_world().as_deref(), || {
+            let ui: mlua::Table = self.state.globals().get("ui")?;
+            ui.get::<mlua::Function>("_dialog_key")?
+                .call::<()>((key, data))
+        });
     }
 
     pub(crate) fn input_key(
@@ -2234,6 +2249,131 @@ mod multi_world_tests {
         assert_eq!(lines.len(), 2);
         assert!(lines[0].clean_line().contains("Health low: 24/100"));
         assert!(lines[1].clean_line().contains("Health low: 12/100"));
+    }
+
+    #[test]
+    fn dialog_events_follow_the_owning_world_and_keep_secrets_out_of_views() {
+        let (session, _reader) = session();
+        let script = session.lua_script.lock().unwrap();
+        eval(
+            &script,
+            Some("b"),
+            r#"
+            win = ui.window({title="Profile", children={
+                ui.input({id="name",label="Name",value="Zo"}),
+                ui.password({id="secret",label="Password",value="swordfish"}),
+                ui.checkbox({id="visible",label="Visible"}),
+                ui.button({id="save",label="Save"})
+            }})
+            win:on_change("name", function(value) changed=value end)
+            win:on_click("save",function()
+                saved=win:values()
+                owner=blight.current_world()
+                win:close()
+            end)
+            win:show()
+        "#,
+        );
+        {
+            let mut wm = session.world_manager.lock().unwrap();
+            assert!(wm.get_active_world().dialog.is_none());
+            let view = wm.worlds["b"].dialog.as_ref().unwrap();
+            assert!(!format!("{view:?}").contains("swordfish"));
+            wm.active_world = "b".into();
+        }
+        script.dialog_key("ë", None);
+        eval(
+            &script,
+            Some("a"),
+            r#"assert(changed=="Zoë"); win:set("secret","new")"#,
+        );
+        script.dialog_key("tab", None);
+        script.dialog_key("tab", None);
+        script.dialog_key(" ", None);
+        script.dialog_key("select", Some("4"));
+        eval(
+            &script,
+            None,
+            r#"assert(owner=="b" and saved.secret=="new" and saved.visible and saved.name=="Zoë")"#,
+        );
+        assert!(session.world_manager.lock().unwrap().worlds["b"]
+            .dialog
+            .is_none());
+    }
+
+    #[test]
+    fn dialog_controls_edit_unicode_and_restore_stacked_windows() {
+        let (session, _reader) = session();
+        session.world_manager.lock().unwrap().active_world = "a".into();
+        let script = session.lua_script.lock().unwrap();
+        eval(
+            &script,
+            Some("a"),
+            r#"
+            w=ui.window({title="First"})
+            w:add(ui.textarea({id="text",label="Text",value="a界"}))
+            w:add(ui.choice({id="opt",items={"one","two"}}))
+            w:add(ui.spinner({id="n",min=0,max=1}))
+            w:add(ui.datum({id="hidden",value=42}))
+            w:show()
+            second=ui.window({title="Second", children={ui.label("Sure?")}})
+            second:on_event(function(e) cancelled=e.type end)
+            second:show()
+        "#,
+        );
+        for key in [
+            "esc", "left", "enter", "é", "tab", "right", "tab", "right", "right",
+        ] {
+            script.dialog_key(key, None);
+        }
+        eval(
+            &script,
+            Some("a"),
+            r#"
+            assert(cancelled=="cancel" and w:get("text")=="a\né界")
+            assert(w:get("opt")=="two" and w:get("n")==1 and w:get("hidden")==42)
+            w:update("opt",{items={"three"},value="three"})
+            w:remove("n")
+            assert(w:get("opt")=="three" and w:values().n==nil)
+        "#,
+        );
+        script.cleanup_world("a").unwrap();
+        assert!(session.world_manager.lock().unwrap().worlds["a"]
+            .dialog
+            .is_none());
+    }
+
+    #[test]
+    fn dialog_frame_visibility_and_multiline_paste() {
+        let (session, _reader) = session();
+        let script = session.lua_script.lock().unwrap();
+        eval(
+            &script,
+            None,
+            r#"
+            d=ui.window({children={
+                ui.frame({id="group",label="Options",children={
+                    ui.row({ui.button({id="a"}),ui.button({id="b"})})
+                }}),
+                ui.textarea({id="bio"})
+            }})
+            d:show()
+            d:update("group",{visible=false})
+        "#,
+        );
+        script.dialog_key("paste", Some("a界\nb"));
+        script.dialog_key("up", None);
+        script.dialog_key("x", None);
+        eval(
+            &script,
+            None,
+            r#"
+            assert(d:get("bio")=="ax界\nb")
+            d:remove("group")
+            assert(not pcall(function() d:focus("a") end))
+            d:close()
+        "#,
+        );
     }
 
     #[test]

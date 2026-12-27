@@ -70,6 +70,11 @@ def exercise():
         assert option.do_action(0)
         wait_for("› /set widget_mode on", input_line=True)
         assert find("Command").get_state_set().contains(Atspi.StateType.FOCUSED)
+        tmux("send-keys", "C-u", '/lua d=ui.window({title="Profile",children={ui.input({id="name",label="Nickname"}),ui.button({id="save",label="Save"})}}); d:on_click("save",function() d:close() end); d:show()', "Enter")
+        wait_for("[ Save ]")
+        assert find("Nickname").get_state_set().contains(Atspi.StateType.FOCUSED)
+        assert find("Save").do_action(0)
+        assert find("Command").get_state_set().contains(Atspi.StateType.FOCUSED)
         with helpers["server"]() as listener:
             port = listener.getsockname()[1]
             tmux("send-keys", "C-u", f"/addworld test 127.0.0.1 {port}", "Enter")

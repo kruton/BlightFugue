@@ -272,6 +272,15 @@ def exercise_reader(a, b, first, second):
     tmux("send-keys", "/set reader_mode on", "Enter")
     wait_for("reader_mode => on")
     assert tmux("display-message", "-p", "#{mouse_any_flag}").strip() == "0"
+    tmux("send-keys", "reader-draft", "F5", "Alex")
+    wait_for("[Profile editor] Name: Alex", input_line=True)
+    tmux("send-keys", "Tab", "private")
+    wait_for("[Profile editor] PIN: •••••••", input_line=True)
+    tmux("send-keys", "C-g")
+    wait_for("reader-draft", input_line=True)
+    expect_silence(first, second)
+    tmux("send-keys", "C-u")
+    wait_for("", input_line=True)
     before_search = tmux("capture-pane", "-p").splitlines()[-1]
     tmux("send-keys", "C-r", "syhlo", "Tab")
     wait_for("[Global 1/1] syhlo")
@@ -401,6 +410,25 @@ def exercise_widgets(a, b, first, second):
     wait_for("›", input_line=True)
     wait_status(f" {a} ")
     exercise_panes(a, b, first, second)
+    tmux("send-keys", "dialog-draft", "F5")
+    wait_for("Profile editor")
+    tmux("send-keys", "Ada", "Tab", "private-value", "Tab", "Space")
+    wait_for("☑ Visible")
+    assert "private-value" not in tmux("capture-pane", "-p")
+    tmux("send-keys", "M-Right")
+    wait_status(f" {b} ")
+    assert "Profile editor" not in tmux("capture-pane", "-p")
+    expect_silence(first, second)
+    tmux("send-keys", "M-Left")
+    wait_for("Name: Ada")
+    mouse_on("[ Apply ]")
+    wait_for("› dialog-draft", input_line=True)
+    expect_command(first, "profile Ada true")
+    expect_silence(first, second)
+    tmux("send-keys", "C-u", "F5")
+    wait_for("Profile editor")
+    tmux("send-keys", "C-g")
+    wait_for("›", input_line=True)
     tmux("send-keys", "/wo")
     drag_to_copy("/listworlds")
     wait_for("› /wo", input_line=True)
@@ -511,6 +539,22 @@ if __name__ == "__main__":
     ):
         os.environ["BLIGHTMUD_DEBUG_DIR"] = root
         script.write(b"""
+            blight.bind("f5", function()
+                local form = ui.window({title="Profile editor",children={
+                    ui.input({id="name",label="Name"}),
+                    ui.password({id="pin",label="PIN"}),
+                    ui.checkbox({id="visible",label="Visible"}),
+                    ui.row({
+                        ui.button({id="back",label="Back"}),
+                        ui.button({id="apply",label="Apply"})
+                    })
+                }})
+                form:on_click("apply", function()
+                    mud.send("profile "..form:get("name").." "..tostring(form:get("visible")))
+                    form:close()
+                end)
+                form:show()
+            end)
             blight.bind("f4", function()
                 local menu = ui.list({title="Travel menu", items={"north", "south"}})
                 menu:on_select(function(item) return "go " .. item end)

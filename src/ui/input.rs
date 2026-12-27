@@ -34,7 +34,8 @@ impl Input {
                     .replace("\r\n", "\n")
                     .chars()
                     .filter_map(|c| match c {
-                        '\n' | '\r' | '\t' => Some(' '),
+                        '\n' | '\r' => Some('\n'),
+                        '\t' => Some(' '),
                         c if c.is_control() => None,
                         c => Some(c),
                     })
@@ -143,7 +144,7 @@ mod tests {
         let text = "north\r\nsouth\t界\nlook\rtest\x03\x1b";
         assert_eq!(
             Input::from_event(Event::Paste(text.into())),
-            Some(Input::Paste("north south 界 look test".into()))
+            Some(Input::Paste("north\nsouth 界\nlook\ntest".into()))
         );
     }
 

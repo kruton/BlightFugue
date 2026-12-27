@@ -22,6 +22,32 @@ impl Bridge {
     pub fn publish(&mut self, model: &Model) {
         self.tree.publish(|ui| {
             if let Some(list) = &model.picker {
+                if let Some(controls) = &list.controls {
+                    ui.text("dialog-title", &list.title);
+                    for (i, c) in controls.iter().enumerate() {
+                        let key = format!("control-{i}");
+                        let item = list.items.get(i).unwrap_or(&c.label);
+                        let node = match c.kind.as_str() {
+                            "input" | "password" | "textarea" => {
+                                ui.text_input(key, &c.label, &c.value)
+                            }
+                            "checkbox" => ui.checkbox(key, &c.label, c.value == "true"),
+                            "button" => ui.button(key, &c.label),
+                            _ if c.enabled => ui.button(key, item),
+                            _ => {
+                                ui.text(key, item);
+                                continue;
+                            }
+                        };
+                        let focus = list.clone();
+                        let click = list.clone();
+                        node.disabled(!c.enabled)
+                            .focused(list.selected == Some(i))
+                            .on_focus(move || action(&focus, i, false))
+                            .on_click(move || action(&click, i, true));
+                    }
+                    return;
+                }
                 ui.text_input("filter", "Filter", list.query.clone())
                     .focused(model.focus() == Focus::Filter);
                 ui.list_box("picker", format!("{} {}", list.title, list.scope), |ui| {

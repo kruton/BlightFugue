@@ -48,6 +48,7 @@ function scope.cleanup(world)
         if next(bindings) == nil then methods(blight).unbind(key, {scope = 'global'}); scope.keys[key] = nil end
     end
     scope.modules[world] = nil
+    ui._clear_dialogs(world)
     gmcp._cleanup_world(world)
     msdp._cleanup_world(world)
     trigger.clear_world(world)
