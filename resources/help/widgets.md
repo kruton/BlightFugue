@@ -281,3 +281,9 @@ Tab to Send lines. Enter inside the text inserts a newline. Each line is
 sent literally to the owning world. Esc discards the copy. Scripts can
 call `ui.editor({title="Notes",text="",save=function(text) ... end})`.
 Return an error string from save to keep the editor open.
+
+## Input stack
+
+Ctrl-X stashes the current draft and cursor in the current world. Alt-X
+restores the most recent draft. Restoring over another draft swaps the two.
+The stack stays in memory and clears when the world's scripts reload.

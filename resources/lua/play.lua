@@ -134,3 +134,21 @@ function ui.compose(text)
 end
 command("edit",ui.compose)
 blight.bind("alt-e",function() ui.compose(prompt.get()) end)
+
+function ui.push_input()
+    local s = state()
+    s.stack = s.stack or {}
+    if prompt.get()=="" then return end
+    table.insert(s.stack,{text=prompt.get(),cursor=prompt.get_cursor_pos()})
+    prompt.set("")
+end
+function ui.pop_input()
+    local stack = state().stack
+    if not stack or #stack==0 then return end
+    local draft = table.remove(stack)
+    ui.push_input()
+    prompt.set(draft.text)
+    prompt.set_cursor_pos(draft.cursor)
+end
+blight.bind("ctrl-x",ui.push_input)
+blight.bind("alt-x",ui.pop_input)

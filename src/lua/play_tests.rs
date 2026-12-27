@@ -79,3 +79,25 @@ fn play_editor() {
     }
     eval(&script, None, r#"assert(saved=="hello\n界")"#);
 }
+
+#[test]
+fn play_input_stack() {
+    let (session, _events) = session();
+    session.world_manager.lock().unwrap().active_world = "a".into();
+    let script = session.lua_script.lock().unwrap();
+    eval(
+        &script,
+        Some("a"),
+        r#"prompt.set("draft"); ui.push_input(); assert(prompt.get()=="")"#,
+    );
+    eval(
+        &script,
+        Some("b"),
+        r#"ui.pop_input(); assert(prompt.get()=="")"#,
+    );
+    eval(
+        &script,
+        Some("a"),
+        r#"prompt.set("second"); ui.pop_input(); assert(prompt.get()=="draft"); ui.pop_input(); assert(prompt.get()=="second")"#,
+    );
+}
