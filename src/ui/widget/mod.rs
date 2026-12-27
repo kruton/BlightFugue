@@ -6,6 +6,8 @@ use std::{
     sync::Arc,
 };
 
+mod document;
+pub(crate) use document::Document;
 mod render;
 mod screen;
 mod selection;
@@ -18,6 +20,7 @@ mod tests;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Control {
+    pub(crate) document: Option<Document>,
     pub kind: String,
     pub join: bool,
     pub label: String,
@@ -29,6 +32,10 @@ impl mlua::FromLua for Control {
     fn from_lua(value: mlua::Value, lua: &mlua::Lua) -> mlua::Result<Self> {
         let t = mlua::Table::from_lua(value, lua)?;
         Ok(Self {
+            document: t
+                .get::<Option<mlua::AnyUserData>>("document")?
+                .map(|ud| ud.borrow::<Document>().map(|d| d.clone()))
+                .transpose()?,
             kind: t.get("kind")?,
             join: t.get("join")?,
             label: t.get("label")?,

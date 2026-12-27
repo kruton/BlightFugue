@@ -541,7 +541,13 @@ impl Model {
                 lines.push(i..i + 1);
             }
         }
-        let height = (lines.len().clamp(1, usize::from(area.height - 5)) + 3) as u16;
+        let document = controls.first().and_then(|c| c.document.as_ref());
+        let extra = if document.is_some() {
+            area.height.saturating_sub(5 + lines.len() as u16).min(24)
+        } else {
+            0
+        };
+        let height = (lines.len().clamp(1, usize::from(area.height - 5)) + 3) as u16 + extra;
         let popup = Rect::new(
             (area.width - width) / 2,
             (area.height - height) / 2,
@@ -558,7 +564,7 @@ impl Model {
         let inner = block.inner(popup);
         frame.render_widget(Clear, popup);
         frame.render_widget(block, popup);
-        let capacity = usize::from(inner.height - 1);
+        let capacity = usize::from(inner.height - 1 - extra);
         let active = lines
             .iter()
             .position(|line| picker.selected.is_some_and(|i| line.contains(&i)))
@@ -573,9 +579,9 @@ impl Model {
                 let c = &controls[i];
                 let r = Rect::new(
                     boundary(col),
-                    inner.y + y as u16,
+                    inner.y + y as u16 + if y > 0 { extra } else { 0 },
                     boundary(col + 1) - boundary(col),
-                    1,
+                    if y == 0 { 1 + extra } else { 1 },
                 );
                 cells.push((r, i));
                 let selected = picker.selected == Some(i);
@@ -588,7 +594,16 @@ impl Model {
                 };
 
                 let prefix = if selected { " › " } else { "   " };
-                if matches!(c.kind.as_str(), "input" | "password" | "textarea") {
+                if let Some(doc) = &c.document {
+                    let mut area = doc.0.lock().unwrap();
+                    area.set_style(panel);
+                    area.set_cursor_style(if selected {
+                        panel.fg(bg).bg(accent)
+                    } else {
+                        panel
+                    });
+                    frame.render_widget(&*area, r);
+                } else if matches!(c.kind.as_str(), "input" | "password" | "textarea") {
                     let label = format!("{prefix}{}: ", plain(&c.label));
                     let w = label.width().min(usize::from(r.width / 2)) as u16;
                     frame.render_widget(

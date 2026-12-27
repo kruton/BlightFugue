@@ -355,6 +355,9 @@ impl UserData for Blight {
                 .send(Event::CopyText(text))
                 .map_err(mlua::Error::external)
         });
+        methods.add_function("_document", |_, value: String| {
+            Ok(crate::ui::widget::Document::new(value))
+        });
         methods.add_function(
             "_dialog",
             |ctx, (owner, view): (String, Option<crate::ui::widget::Picker>)| {

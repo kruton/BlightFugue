@@ -98,24 +98,11 @@ function ui.editor(opts)
     local editor = ui.window({title=opts.title or "Compose", width=100,
         help="Enter newline  Tab controls  Ctrl-Z undo  Ctrl-Y redo  Esc cancel",
         children={
-            ui.textarea({id="body",label="›",value=value}),
+            ui.textarea({id="body",label="Document",value=value,document=true}),
             ui.label({id="error",label=""}),
             ui.row({ui.button({id="save",label=opts.action or "Save"}),
                     ui.button({id="cancel",label="Cancel"})})
         }})
-    local undo,redo = {},{}
-    editor:on_change("body",function(next_value)
-        undo[#undo+1],value,redo = value,next_value,{}
-        if #undo>50 then table.remove(undo,1) end
-    end)
-    local function revert(src,dst)
-        if #src==0 then return end
-        dst[#dst+1],value = value,table.remove(src)
-        editor:set("body",value)
-        editor:focus("body")
-    end
-    editor:on_key("ctrl-z",function() revert(undo,redo) end)
-    editor:on_key("ctrl-y",function() revert(redo,undo) end)
     editor:on_click("save",function()
         local err = opts.save(editor:get("body"))
         if err then editor:update("error",{label=err}); editor:focus("body")

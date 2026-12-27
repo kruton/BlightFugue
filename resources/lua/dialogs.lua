@@ -29,6 +29,10 @@ local function normalize(c)
         c.value = tostring(c.value or "")
         if k ~= "textarea" then c.value = c.value:gsub("[\r\n]", " ") end
         c.cursor = #c.value
+        if c.document then
+            c.document=blight._document(c.value)
+            c.current=c.value:match("[^\n]*$")
+        end
     elseif choice[k] then
         c.items = c.items or {}
         local index = 1
@@ -119,7 +123,7 @@ function ui.window(opts)
             local prev = targets[#rows] and targets[#rows].control
             local join = c.group and prev and prev.group == c.group and prev ~= c
             rows[#rows+1] = {kind=c.kind, label=label, value=value, cursor=cursor,
-                enabled=editable(c), join=join or false}
+                enabled=editable(c), document=c.document, join=join or false}
             targets[#rows] = {control=c, target=target}
             items[#rows] = display
             if focus == c and (not target or cursor or target == c.index) then selected = #rows end
@@ -135,7 +139,9 @@ function ui.window(opts)
                 local k = c.kind
                 local label = clean(c.label or c.id)
                 local v = clean(c.value)
-                if text[k] then
+                if c.document then
+                    row(c,label,c.value,clean(c.current))
+                elseif text[k] then
                     local start = 0
                     for line in (c.value .. "\n"):gmatch("([^\n]*)\n") do
                         local cursor
@@ -292,6 +298,7 @@ function ui.window(opts)
                 c.index,c.value = target.target,c.items[target.target]
             end
             click = key == "select" and not text[k]
+        elseif c.document then c.value,c.current = c.document:edit(key,data)
         elseif text[k] and not (key=="enter" and k~="textarea") then edit(c,key,data)
         elseif key=="left" or key=="up" or key=="wheel-up" then move(c,-1)
         elseif key=="right" or key=="down" or key=="wheel-down" then move(c,1)
