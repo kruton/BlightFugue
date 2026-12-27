@@ -320,3 +320,11 @@ $, x and i or a to resume editing. Esc again cancels those edits.
 `/keymap default` restores previous bindings. `/keys [key]` lists keys
 and assigns a global action for this session. Call `ui.keymap("bash")`
 in startup Lua to select a preset each time.
+
+## Paste review
+
+`/paste` opens a multiline preview. `/paste on` automatically reviews
+bracketed multiline pastes in this world. `/paste off` restores the
+default single-line paste. Adjust the prefix, suffix, dot escaping and
+delay before choosing Queue. A final newline is ignored. Use `/ps`
+to stop a transfer.

@@ -349,3 +349,42 @@ command("keys",function(arg)
 end)
 
 command("session",blight.session)
+
+function ui.paste(text)
+    local form = ui.window({title="Review paste",width=90,children={
+        ui.textarea({id="body",label="Lines",document=true,value=text}),
+        ui.input({id="prefix",label="Prefix"}),
+        ui.input({id="suffix",label="Suffix"}),
+        ui.checkbox({id="dot",label="Double leading dots"}),
+        ui.spinner({id="ms",min=50,max=60000,step=50,value=250,label="Milliseconds per line"}),
+        ui.label({id="error",label=""}),
+        ui.row({ui.button({id="send",label="Queue"}),ui.button({id="cancel",label="Cancel"})})
+    }})
+    form:on_click("cancel",function() form:close() end)
+    form:on_click("send",function()
+        local v = form:values()
+        local commands = lines(v.body)
+        if #commands>1 and commands[#commands]=="" then table.remove(commands) end
+        for i,line in ipairs(commands) do
+            if v.dot then line=line:gsub("^%.","..") end
+            commands[i]=v.prefix..line..v.suffix
+        end
+        local id,err=ui.schedule(v.ms/1000,commands)
+        if not id then form:update("error",{label=err}); return end
+        form:close()
+        print("Started job "..id)
+    end)
+    form:show()
+    return form
+end
+function ui._paste(text)
+    if not state().preview_paste then return false end
+    ui.paste(text)
+    return true
+end
+command("paste",function(arg)
+    if arg=="on" or arg=="off" then
+        state().preview_paste=arg=="on"
+        print("Paste review "..arg)
+    else ui.paste(arg) end
+end)

@@ -183,3 +183,28 @@ ui.keymap("vim"); assert(_scope.keys.home[false]==original and _scope.keys.esc[f
 ui.keymap("default"); assert(not _scope.keys.esc)"#,
     );
 }
+
+#[test]
+fn play_paste_review() {
+    let (session, _events) = session();
+    session.world_manager.lock().unwrap().active_world = "a".into();
+    let script = session.lua_script.lock().unwrap();
+    eval(
+        &script,
+        Some("a"),
+        r#"
+local schedule = ui.schedule
+ui.schedule=function(seconds,items) delay=seconds; queued=items; return 99 end
+local p=ui.paste(".foo\n\nbar\n")
+p:set("prefix","> ")
+p:set("dot",true)
+p:focus("send")
+"#,
+    );
+    script.dialog_key("enter", None);
+    eval(
+        &script,
+        None,
+        r#"assert(delay==0.25 and #queued==3 and queued[1]=="> ..foo" and queued[2]=="> ")"#,
+    );
+}

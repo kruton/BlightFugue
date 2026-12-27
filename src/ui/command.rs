@@ -809,6 +809,13 @@ fn edit_input(
     mut input: Input,
 ) -> anyhow::Result<Option<Event>> {
     if let Input::Paste(s) = &mut input {
+        if s.contains('\n')
+            && buffer.preview.is_none()
+            && buffer.picker.is_none()
+            && session.lua_script.lock().unwrap().review_paste(s)
+        {
+            return Ok(Some(Event::RefreshInput));
+        }
         if !buffer.picker.as_ref().is_some_and(|p| p.controls.is_some()) {
             *s = s.replace('\n', " ");
         }

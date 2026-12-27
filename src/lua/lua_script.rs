@@ -885,6 +885,17 @@ impl LuaScript {
         self.exec_lua(&mut || self.state.unset_named_registry_value(INPUT_HANDLER));
     }
 
+    pub(crate) fn review_paste(&self, text: &str) -> bool {
+        self.with_world(self.displayed_world().as_deref(), || {
+            self.state
+                .globals()
+                .get::<mlua::Table>("ui")?
+                .get::<mlua::Function>("_paste")?
+                .call::<bool>(text)
+        })
+        .unwrap_or(true)
+    }
+
     pub(crate) fn dialog_key(&self, key: &str, data: Option<&str>) {
         let _ = self.with_world(self.displayed_world().as_deref(), || {
             let ui: mlua::Table = self.state.globals().get("ui")?;
