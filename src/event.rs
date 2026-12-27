@@ -114,6 +114,7 @@ pub enum Event {
     RemoveTimer(u32),
     ResetScript,
     ScrollBottom,
+    Pane(String, String),
     MouseSelection(crossterm::event::MouseEvent),
     ScrollDown,
     ScrollLock(bool),
@@ -547,6 +548,72 @@ impl EventHandler {
         Ok(())
     }
 
+    pub fn pane(&mut self, op: &str, arg: &str, screen: &mut Box<dyn UserInterface>) -> Result {
+        use crate::io::SaveData;
+        let manager = self.session.world_manager.clone();
+        let mut wm = manager.lock().unwrap();
+        let active = wm.active_world.clone();
+        let area = wm.panes.area;
+        if area.is_empty() {
+            screen.print_error("World panes require widget mode");
+            return Ok(());
+        }
+        wm.panes.drag = None;
+        let mut connect = None;
+        let target = match op {
+            "vsplit" | "hsplit" => {
+                let name = if arg == "console" {
+                    crate::session::CONSOLE.into()
+                } else if let Some(key) = wm.resolve_world(arg) {
+                    key
+                } else {
+                    let Some(mut definition) = crate::model::Servers::load().remove(arg) else {
+                        screen.print_error("No such open or saved world");
+                        return Ok(());
+                    };
+                    definition.name = Some(arg.into());
+                    connect = Some(definition);
+                    arg.to_string()
+                };
+                if let Err(msg) = wm.panes.split(&active, &name, op == "vsplit", area) {
+                    screen.print_error(msg);
+                    return Ok(());
+                }
+                Some(name)
+            }
+            "close" => wm.panes.remove(&active),
+            "only" => {
+                wm.panes.only(&active);
+                None
+            }
+            "balance" => {
+                wm.panes.balance();
+                None
+            }
+            "resize" => {
+                if let Ok(p @ 1..=99) = arg.parse::<u16>() {
+                    wm.panes.resize(&active, p)
+                } else {
+                    screen.print_error("Expected percentage 1-99")
+                }
+                None
+            }
+            "focus" => wm.panes.neighbor(&active, arg, area),
+            _ => {
+                screen.print_error("Unknown pane action");
+                None
+            }
+        };
+        drop(wm);
+        if let Some(def) = connect {
+            self.begin_connect(def, false, screen)?;
+        }
+        if let Some(name) = target {
+            self.switch_to_world(&name, screen)?;
+        }
+        Ok(())
+    }
+
     fn begin_connect(
         &mut self,
         connection: Connection,
@@ -732,11 +799,17 @@ impl EventHandler {
         if was_open && unread {
             return Ok(());
         }
-        // Switch before removal so the UI's history belongs to the right world.
+        let sibling = self
+            .session
+            .world_manager
+            .lock()
+            .unwrap()
+            .panes
+            .remove(name);
         if self.session.active_world_name() == name {
             let next = {
                 let worlds = self.session.world_manager.lock().unwrap();
-                worlds.adjacent_world(true).unwrap()
+                sibling.or_else(|| worlds.adjacent_world(true)).unwrap()
             };
             self.switch_to_world(&next, screen)?;
         }
@@ -811,6 +884,7 @@ impl EventHandler {
         worlds.worlds.get_mut(&active).unwrap().draft = Some(old);
         *self.session.prompt_input.lock().unwrap() = buffer.get_masked_buffer();
         worlds.previous.retain(|name| name != target_world_name);
+        worlds.panes.replace(&active, target_world_name);
         worlds.previous.push(active);
         worlds.active_world = target_world_name.to_string();
         drop(buffer);

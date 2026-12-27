@@ -62,12 +62,12 @@ def mouse_on(text, button=0):
     raise AssertionError(f"No row for {text}")
 
 
-def drag_to_copy(text):
+def drag_to_copy(text, *, across=False):
     wait_for(text)
     rows = tmux("capture-pane", "-p").splitlines()
     y = max(i for i, row in enumerate(rows[:-1]) if text in row) + 1
     x = rows[y - 1].index(text) + 1
-    end = x + len(text) - 1
+    end = 110 if across else x + len(text) - 1
     with tempfile.NamedTemporaryFile() as capture:
         tmux("set-option", "-s", "set-clipboard", "off")
         tmux("pipe-pane", "cat > " + shlex.quote(capture.name))
@@ -318,10 +318,89 @@ def exercise_reader(a, b, first, second):
     assert tmux("display-message", "-p", "#{mouse_any_flag}").strip() == "1"
 
 
+def wait_divider(column):
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        header = tmux("capture-pane", "-p").splitlines()[0]
+        if header.find("│") == column:
+            return
+        time.sleep(0.05)
+    raise AssertionError(f"Expected divider in column {column}, got {header!r}")
+
+
+def exercise_panes(a, b, first, second):
+    tmux("send-keys", f"/vsplit {b}", "Enter")
+    wait_for(f"◆ {b}")
+    first.sendall(b"left-live-output\r\n")
+    second.sendall(b"right-live-output\r\n")
+    wait_for("left-live-output")
+    wait_for("right-live-output")
+    wait_for(f"◇ {a} · 1 unread")
+    drag_to_copy("left-live-output", across=True)
+    header = tmux("capture-pane", "-p").splitlines()[0]
+    divider = header.index("│") + 1
+    sequence = f"\x1b[<0;{divider};6M\x1b[<32;42;6M\x1b[<0;42;6m"
+    tmux("send-keys", "-H", *(f"{byte:02x}" for byte in sequence.encode()))
+    wait_divider(40)
+    tmux("send-keys", "/pane balance", "Enter")
+    first.sendall(b"".join(f"scroll-{i:02}\r\n".encode() for i in range(40)))
+    wait_for("scroll-39")
+    mouse(4, 5, 64)
+    wait_for("scroll-06")
+    assert "scroll-39" not in tmux("capture-pane", "-p")
+    wait_for(f"◆ {b}")
+    mouse(4, 5, 65)
+    wait_for("scroll-39")
+    mouse(4, 5)
+    wait_for(f"◆ {a}")
+    tmux("send-keys", "End")
+    tmux("send-keys", "pane-draft", "M-Down")
+    wait_for(f"◆ {b}")
+    wait_for("›", input_line=True)
+    with server() as listener:
+        port = listener.getsockname()[1]
+        tmux("send-keys", f"/add_server pane3 127.0.0.1 {port}", "Enter")
+        wait_for("Server added: pane3")
+        tmux("send-keys", "/hsplit pane3", "Enter")
+        with listener.accept()[0] as third:
+            wait_for("◆ pane3")
+            third.sendall(b"third-online\r\n")
+            wait_for("third-online")
+            tmux("send-keys", "check-third", "Enter")
+            expect_command(third, "check-third")
+            tmux("send-keys", "/pane up", "Enter")
+            wait_for(f"◆ {b}")
+            tmux("send-keys", "/pane down", "Enter")
+            wait_for("◆ pane3")
+            tmux("send-keys", "/pane close", "Enter")
+            wait_for(f"◆ {b}")
+            tmux("send-keys", "/dc pane3", "Enter")
+    tmux("send-keys", "/console", "Enter")
+    wait_for("◆ console")
+    wait_for(f"◇ {a}")
+    tmux("send-keys", f"/fg {b}", "Enter")
+    wait_for(f"◆ {b}")
+    wait_for(f"◇ {a}")
+    tmux("send-keys", "/set reader_mode on", "Enter")
+    wait_for("reader_mode => on")
+    tmux("send-keys", "/set reader_mode off", "Enter")
+    wait_for(f"◆ {b}")
+    wait_for(f"◇ {a}")
+    tmux("send-keys", "/lua ui.panes.resize(60)", "Enter")
+    wait_divider(47)
+    tmux("send-keys", "/panes", "Enter")
+    wait_for(f"{b} 72x33")
+    tmux("send-keys", "/pane left", "Enter")
+    wait_for("› pane-draft", input_line=True)
+    tmux("send-keys", "C-u", "/pane only", "Enter")
+    wait_status(f" {a} ")
+
+
 def exercise_widgets(a, b, first, second):
     tmux("send-keys", "/set widget_mode on", "Enter")
     wait_for("›", input_line=True)
     wait_status(f" {a} ")
+    exercise_panes(a, b, first, second)
     tmux("send-keys", "/wo")
     drag_to_copy("/listworlds")
     wait_for("› /wo", input_line=True)

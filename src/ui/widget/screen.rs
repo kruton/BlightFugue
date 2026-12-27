@@ -7,7 +7,7 @@ use crate::{
     ui::{
         scroll_data::ScrollData,
         top_area::{row_names, TopArea},
-        wrap_line, History, TopRowOpts, TopRowSelector, UserInterface,
+        History, TopRowOpts, TopRowSelector, UserInterface,
     },
 };
 use anyhow::Result;
@@ -26,6 +26,7 @@ pub struct WidgetScreen {
     terminal: Terminal<CrosstermBackend<Box<dyn Write>>>,
     model: Model,
     selection: Option<Selection>,
+    first_unread: Option<usize>,
     size: Size,
     mask: TagMask,
     #[cfg(feature = "animations")]
@@ -46,6 +47,7 @@ impl WidgetScreen {
             terminal,
             size,
             selection: None,
+            first_unread: None,
             model: Model::new(history, Options::read(settings)?),
             mask: TagMask::default(),
             #[cfg(feature = "animations")]
@@ -60,7 +62,38 @@ impl WidgetScreen {
     }
 
     fn page(&self) -> usize {
-        self.model.viewport(self.height())
+        self.model
+            .panes
+            .iter()
+            .find(|p| p.focused)
+            .map(|p| p.page.len().max(1))
+            .unwrap_or_else(|| self.model.viewport(self.height()))
+    }
+
+    fn output_area(&self) -> ratatui::layout::Rect {
+        self.model
+            .panes
+            .iter()
+            .find(|p| p.focused)
+            .map(|p| p.view.output(self.model.panes.len() > 1))
+            .unwrap_or_else(|| {
+                ratatui::layout::Rect::new(
+                    0,
+                    0,
+                    self.width(),
+                    self.model.viewport(self.height()) as u16,
+                )
+            })
+    }
+
+    fn tail_start(&self) -> usize {
+        let area = self.output_area();
+        super::tail_start(
+            &self.model.history,
+            self.model.show_tags,
+            area.width,
+            area.height,
+        )
     }
 
     fn animate(&mut self, popup: bool) {
@@ -116,27 +149,14 @@ impl WidgetScreen {
         if line.flags.separate_receives {
             self.model.history.remove_last_if_prefix(text);
         }
-        let start = self.model.history.len();
-        let padding = if self.model.show_tags { 2 } else { 0 };
-        let width = (self.width() as usize).max(padding + 1);
-        let rows = if text.is_empty() {
-            vec![""]
-        } else {
-            wrap_line(text, width, padding)
-        };
-        for part in rows {
-            let mut entry = line.clone();
-            if part != text {
-                entry.set_content(part);
-            }
-            self.model.history.append_line(entry);
-        }
+        self.model.history.append_line(line.clone());
         self.model.scroll.clamp(&self.model.history);
-        if self.model.scroll.scroll_lock
-            && self.model.history.len().saturating_sub(start) > self.page()
-        {
-            self.model.scroll.active = true;
-            self.model.scroll.pos = start;
+        if self.model.scroll.scroll_lock {
+            let area = self.output_area();
+            if super::render::wrapped_rows(text, area.width) > area.height as usize {
+                self.model.scroll.active = true;
+                self.model.scroll.pos = self.model.history.len().saturating_sub(1);
+            }
         }
     }
 }
@@ -145,7 +165,21 @@ impl UserInterface for WidgetScreen {
     fn select_text(&mut self, mouse: MouseEvent) -> Result<()> {
         let point = (mouse.column, mouse.row);
         match mouse.kind {
-            MouseEventKind::Down(_) => self.selection = Some(Selection::new(point)),
+            MouseEventKind::Down(_) => {
+                let mut selection = Selection::new(point);
+                if self.model.panes.len() > 1
+                    && self.model.picker.is_none()
+                    && self.model.suggestions.is_empty()
+                {
+                    selection.bounds = self
+                        .model
+                        .panes
+                        .iter()
+                        .map(|p| p.view.area)
+                        .find(|a| a.contains(point.into()));
+                }
+                self.selection = Some(selection);
+            }
             MouseEventKind::Drag(_) => {
                 if let Some(selection) = &mut self.selection {
                     selection.drag(point);
@@ -186,7 +220,7 @@ impl UserInterface for WidgetScreen {
 
     fn prepare_frame(&mut self, session: &Session) {
         let mut buffer = session.command_buffer.lock().unwrap();
-        buffer.popup_enabled = self.size.width >= 20 && self.page() >= 3;
+        buffer.popup_enabled = self.size.width >= 20 && self.model.viewport(self.height()) >= 3;
         self.model.suggestions = buffer.suggestions(Some(&session.active_world_name()));
         self.model.selected_suggestion = buffer.selected_suggestion;
         let picker = buffer.picker.clone();
@@ -217,6 +251,14 @@ impl UserInterface for WidgetScreen {
         let mut worlds = session.world_manager.lock().unwrap();
         let height = worlds.layout(&worlds.active_world).height();
         self.model.status.rows.resize(height, Vec::new());
+        let changed = self.model.prepare_panes(&mut worlds, self.size);
+        if let Some(index) = self.first_unread.take() {
+            if index < self.tail_start() {
+                self.model.scroll.pos = index;
+                self.model.scroll.active = true;
+                self.model.prepare_panes(&mut worlds, self.size);
+            }
+        }
         if self.selection.is_none() {
             self.model.mark_visible_read(self.size);
         }
@@ -230,6 +272,10 @@ impl UserInterface for WidgetScreen {
         };
         worlds.get_active_world_mut().status.more = more;
         self.model.status = worlds.bar(&worlds.active_world, more);
+        drop(worlds);
+        if changed {
+            session.lua_script.lock().unwrap().refresh_naws();
+        }
     }
 
     fn refresh(&mut self, session: &Session) -> Result<()> {
@@ -333,7 +379,7 @@ impl UserInterface for WidgetScreen {
         self.model.scroll.lock(lock)
     }
     fn scroll_to(&mut self, row: usize) -> Result<()> {
-        let max = self.model.history.len().saturating_sub(self.page());
+        let max = self.tail_start();
         self.model.scroll.pos = row.min(max);
         self.model.scroll.active = row < max;
         if !self.model.scroll.active {
@@ -348,7 +394,7 @@ impl UserInterface for WidgetScreen {
         let pos = if self.model.scroll.active {
             self.model.scroll.pos
         } else {
-            self.model.history.len().saturating_sub(self.page())
+            self.tail_start()
         };
         self.scroll_to(pos.saturating_sub(5))
     }
@@ -468,9 +514,11 @@ impl UserInterface for WidgetScreen {
         self.model.history.saved_scroll = Some(self.model.scroll.clone());
         self.model.scroll = next.saved_scroll.take().unwrap_or_else(ScrollData::new);
         let old = std::mem::replace(&mut self.model.history, next);
-        if let Some(i) = self.model.history.first_unread() {
-            self.scroll_to(i)?;
-        }
+        self.first_unread = if self.model.scroll.active {
+            None
+        } else {
+            self.model.history.first_unread()
+        };
         self.model.scroll.clamp(&self.model.history);
         Ok(old)
     }

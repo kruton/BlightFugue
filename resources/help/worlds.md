@@ -26,6 +26,39 @@ Each world retains its draft, cursor, prompt mask, command recall, tabs, scroll 
 
 With `/set reader_mode on`, scrollback and search follow one continuous transcript. Switching worlds appends a world label, streams unread output from the selected tab, and shows a fresh prompt if one arrived in the background. Lines count as read when streamed. Your draft and cursor still follow the world. Use `/set reader_mode off` to return to the active world’s separate display.
 
+## World panes
+
+In widget mode, start in `home` and try the following layout.
+
+```
+/vsplit away
+/hsplit console
+```
+
+This leaves home on the left, away at the top right and the console at
+the bottom right. Each split focuses the new pane. An open world reuses
+its buffer, including when disconnected. A saved world without a buffer
+connects automatically. Selecting a world already on screen focuses its
+pane. Other world switches replace just the focused pane.
+
+- `/panes` lists visible panes and their output sizes.
+- Click a pane, use Alt-Up or Alt-Down, or run `/pane prev` or `/pane next`.
+- Move by direction with `/pane left`, `/pane right`, `/pane up` or `/pane down`.
+- Drag a divider or run `/pane resize 60` to give the focused pane 60%
+  of its immediate split. Use `/pane balance` to reset all ratios.
+- `/pane close` hides the focused pane. `/pane only` hides the other panes.
+  Both leave connections running.
+
+The focused pane (◆) owns the editor and status bar. Other panes (◇)
+keep receiving output and retain unread activity until focused. The
+mouse wheel scrolls the pane under the pointer without moving focus.
+A text selection stays inside the pane where the drag started.
+
+Each pane needs at least 20 columns and 5 rows. If the terminal shrinks
+too far, only the focused world appears until there is room again.
+Reader and split modes also use one display. Switch back to widget mode
+to restore the layout. Layouts last for the current session.
+
 ## Which world does Lua use?
 
 `blight.active_world()` reports the foreground buffer. `blight.current_world()` reports the destination of an implicit command. Each returns `nil` for the console.

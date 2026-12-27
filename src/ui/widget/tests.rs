@@ -88,10 +88,10 @@ fn activity_counts_only_clear_for_visible_output_outside_the_popup() {
     }]
     .into();
     model.mark_visible_read(size);
-    assert_eq!(model.history.unread(), 10);
+    assert_eq!(model.history.unread(), 9);
     model.suggestions = Arc::default();
     model.mark_visible_read(size);
-    assert_eq!(model.history.unread(), 7);
+    assert_eq!(model.history.unread(), 6);
     model.scroll.active = true;
     model.scroll.pos = 0;
     model.mark_visible_read(size);
@@ -103,7 +103,7 @@ fn default_bar_is_above_input_without_headers() {
     let mut model = Model::new(History::for_tab(1), Options::default());
     let worlds = crate::session::WorldManager::new(None);
     model.status = worlds.bar(crate::session::CONSOLE, 0);
-    assert_eq!(model.viewport(10), 7);
+    assert_eq!(model.viewport(10), 8);
     let mut terminal = ratatui::Terminal::new(TestBackend::new(40, 10)).unwrap();
     terminal
         .draw(|f| {
@@ -211,4 +211,78 @@ fn mouse_targets_follow_scrolled_rows_and_ignore_borders() {
             assert_eq!(popup.index(x, popup.rows.y + 2), None);
         })
         .unwrap();
+}
+
+#[test]
+fn background_pane_wraps_and_stays_unread() {
+    use crate::session::{WorldManager, CONSOLE};
+    use ratatui::layout::{Rect, Size};
+    let mut model = Model::new(History::for_tab(10), Options::default());
+    let mut wm = WorldManager::new(None);
+    wm.ensure_world("away", None);
+    wm.panes
+        .split(CONSOLE, "away", true, Rect::new(0, 0, 51, 12))
+        .unwrap();
+    let tabs = wm.worlds["away"].tab_set.clone();
+    let line = Line::from("\x1b[31mabcdefghijklmnopqrstuvwxy界\x1b[0m");
+    tabs.lock().unwrap().route_background(&line);
+    let size = Size::new(51, 12);
+    model.prepare_panes(&mut wm, size);
+    model.mark_visible_read(size);
+    assert_eq!(tabs.lock().unwrap().activity.lock().unwrap().unread(), 1);
+    assert!(model.panes[1].label.ends_with("1 unread"));
+    let mut terminal = ratatui::Terminal::new(TestBackend::new(51, 12)).unwrap();
+    terminal
+        .draw(|frame| {
+            model.draw(frame);
+        })
+        .unwrap();
+    let pane = model.panes[1].view.area;
+    let buf = terminal.backend().buffer();
+    assert_eq!(buf[(pane.x, pane.bottom() - 1)].symbol(), "界");
+    assert_eq!(
+        buf[(pane.x, pane.bottom() - 2)].fg,
+        ratatui::style::Color::Red
+    );
+    model.prepare_panes(&mut wm, Size::new(30, 8));
+    assert_eq!(model.panes.len(), 1);
+    model.prepare_panes(&mut wm, size);
+    assert_eq!(model.panes.len(), 2);
+}
+
+#[test]
+fn only_visible_prompts_use_the_last_output_row() {
+    use crate::session::{WorldManager, CONSOLE};
+    use ratatui::layout::{Rect, Size};
+    let mut model = Model::new(History::for_tab(10), Options::default());
+    let mut wm = WorldManager::new(None);
+    wm.ensure_world("away", None);
+    wm.panes
+        .split(CONSOLE, "away", true, Rect::new(0, 0, 51, 12))
+        .unwrap();
+    model.history.append_line(Line::from("home"));
+    wm.worlds["away"]
+        .tab_set
+        .lock()
+        .unwrap()
+        .route_background(&Line::from("away"));
+    wm.worlds.get_mut("away").unwrap().prompt = Line::from(">");
+    let mut terminal = ratatui::Terminal::new(TestBackend::new(51, 12)).unwrap();
+    for (prompt, left, right) in [
+        ("", "h", ">"),
+        ("[32m>[0m", ">", "a"),
+        ("[0m  ", "h", "a"),
+    ] {
+        model.prompt = Line::from(prompt);
+        assert!(model.prepare_panes(&mut wm, Size::new(51, 12)));
+        terminal
+            .draw(|frame| {
+                model.draw(frame);
+            })
+            .unwrap();
+        let buf = terminal.backend().buffer();
+        assert_eq!(buf[(0, 9)].symbol(), left);
+        assert_eq!(buf[(26, 9)].symbol(), right);
+        wm.worlds.get_mut("away").unwrap().prompt = Line::from("");
+    }
 }

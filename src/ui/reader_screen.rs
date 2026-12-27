@@ -497,6 +497,8 @@ impl UserInterface for ReaderScreen {
             buffer.mouse = Default::default();
         }
         let mut worlds = session.world_manager.lock().unwrap();
+        worlds.panes.views.clear();
+        worlds.panes.area = Default::default();
         let more = if self.scroll_data.active {
             self.transcript
                 .len()

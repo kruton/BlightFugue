@@ -70,6 +70,23 @@ def exercise():
         assert option.do_action(0)
         wait_for("› /set widget_mode on", input_line=True)
         assert find("Command").get_state_set().contains(Atspi.StateType.FOCUSED)
+        with helpers["server"]() as listener:
+            port = listener.getsockname()[1]
+            tmux("send-keys", "C-u", f"/addworld test 127.0.0.1 {port}", "Enter")
+            wait_for("Server added: test")
+            tmux("send-keys", "/vsplit test", "Enter")
+            with listener.accept()[0] as peer:
+                peer.sendall(b"accessible-output\r\n")
+                wait_for("accessible-output")
+                find("Focused pane test. accessible-output. Prompt ")
+                tmux("send-keys", "/pane prev", "Enter")
+                wait_for("◆ console")
+                peer.sendall(b"background-output\r\n")
+                wait_for("background-output")
+                header = tmux("capture-pane", "-p").splitlines()[0]
+                label = header.split("◇ ")[-1].strip()
+                assert label.startswith("test · ") and label.endswith(" unread"), header
+                find(f"Background pane {label}. background-output. Prompt ")
     finally:
         tmux("kill-server")
 

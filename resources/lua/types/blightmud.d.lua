@@ -1247,7 +1247,28 @@ function StatusLib.clear(field, options) end
 ---@return string
 function StatusLib.describe() end
 
+---@class WorldPane
+---@field id integer
+---@field world string
+---@field focused boolean
+---@field x integer One-based column
+---@field y integer One-based row
+---@field width integer Output columns
+---@field height integer Output rows
+
+---@class PaneLib
+---@field list fun(): WorldPane[]
+---@field dimensions fun(): integer, integer
+---@field vsplit fun(world: string)
+---@field hsplit fun(world: string)
+---@field focus fun(direction: "next"|"prev"|"left"|"right"|"up"|"down")
+---@field resize fun(percent: integer)
+---@field balance fun()
+---@field close fun()
+---@field only fun()
+
 ---@class WidgetLib
+---@field panes PaneLib
 ---@field commands string[] Slash command names for the default suggestion provider
 ---@field status StatusLib
 ui = {}

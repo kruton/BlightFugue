@@ -568,6 +568,7 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
                         lua.set_reader_mode(reader_mode);
                     }
                     screen = Box::new(UiWrapper::new_from(screen, &session)?);
+                    screen.prepare_frame(&session);
                     session.lua_script.lock().unwrap().refresh_naws();
                     last_activity.clear();
                 }
@@ -724,6 +725,7 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
                     }
                 };
             }
+            Event::Pane(op, arg) => event_handler.pane(&op, &arg, &mut screen)?,
             Event::MouseSelection(mouse) => {
                 if origin
                     .as_ref()

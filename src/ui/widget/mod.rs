@@ -9,7 +9,7 @@ use std::{
 mod render;
 mod screen;
 mod selection;
-pub(super) use render::{MouseTargets, PopupKind};
+pub(super) use render::{tail_start, MouseTargets, PopupKind};
 pub use screen::WidgetScreen;
 #[cfg(all(feature = "accessibility", target_os = "linux"))]
 mod accessibility;
@@ -93,7 +93,19 @@ pub(crate) struct Suggestion {
     pub highlights: Vec<usize>,
 }
 
+struct Pane {
+    view: crate::ui::panes::View,
+    label: String,
+    prompt: String,
+    focused: bool,
+    #[cfg(all(feature = "accessibility", target_os = "linux"))]
+    latest: String,
+    page: Vec<render::PageLine>,
+}
+
 struct Model {
+    panes: Vec<Pane>,
+    dividers: Vec<crate::ui::panes::Divider>,
     options: Options,
     history: History,
     scroll: ScrollData,
@@ -115,6 +127,8 @@ struct Model {
 impl Model {
     fn new(history: History, options: Options) -> Self {
         Self {
+            panes: vec![],
+            dividers: vec![],
             options,
             history,
             scroll: ScrollData::new(),

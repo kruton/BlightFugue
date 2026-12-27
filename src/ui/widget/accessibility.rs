@@ -42,6 +42,20 @@ impl Bridge {
                 return;
             }
 
+            if model.panes.len() > 1 {
+                for pane in &model.panes {
+                    let state = if pane.focused {
+                        "Focused pane"
+                    } else {
+                        "Background pane"
+                    };
+                    let prompt = super::render::plain(&pane.prompt);
+                    ui.text(
+                        format!("pane-{}", pane.view.id),
+                        format!("{state} {}. {}. Prompt {prompt}", pane.label, pane.latest),
+                    );
+                }
+            }
             for (label, gauge) in &model.gauges {
                 ui.progress(
                     format!("progress-{label}"),

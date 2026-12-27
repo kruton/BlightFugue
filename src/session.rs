@@ -117,6 +117,7 @@ impl World {
 }
 
 pub struct WorldManager {
+    pub panes: crate::ui::panes::Layout,
     pub status: crate::ui::status::State,
     new_draft: Option<Box<dyn Fn() -> CommandBuffer + Send>>,
     pub worlds: HashMap<String, World>,
@@ -135,6 +136,7 @@ impl WorldManager {
         worlds.insert(crate::session::CONSOLE.to_string(), default_world);
         Self {
             new_draft: None,
+            panes: Default::default(),
             status: Default::default(),
             worlds,
             active_world: crate::session::CONSOLE.to_string(),

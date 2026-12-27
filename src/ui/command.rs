@@ -452,6 +452,28 @@ impl CommandBuffer {
             mouse.kind,
             MouseEventKind::Down(_) | MouseEventKind::Drag(_) | MouseEventKind::Up(_)
         ) {
+            if !self.mouse.dividers.is_empty() && self.mouse.popup.is_none() {
+                let mut manager = session.world_manager.lock().unwrap();
+                let panes = &mut manager.panes;
+                if matches!(mouse.kind, MouseEventKind::Down(_)) {
+                    panes.drag = self
+                        .mouse
+                        .dividers
+                        .iter()
+                        .find(|d| d.area.contains((x, y).into()))
+                        .cloned();
+                    if panes.drag.is_some() {
+                        self.pressed = None;
+                        return Ok(None);
+                    }
+                } else if panes.drag.is_some() {
+                    panes.move_divider(x, y);
+                    if matches!(mouse.kind, MouseEventKind::Up(_)) {
+                        panes.drag = None;
+                    }
+                    return Ok(Some(Event::RefreshInput));
+                }
+            }
             let selection = Event::MouseSelection(mouse);
             match mouse.kind {
                 MouseEventKind::Down(_) => self.pressed = Some((x, y)),
@@ -530,6 +552,41 @@ impl CommandBuffer {
                         dismissed = self.suggestion_key("outside", Some(&world));
                     }
                 }
+            }
+        }
+        if dismissed.is_none() && !self.mouse.dividers.is_empty() {
+            let wm = session.world_manager.lock().unwrap();
+            if let Some(view) = wm
+                .panes
+                .views
+                .iter()
+                .find(|v| v.name != wm.active_world && v.area.contains((x, y).into()))
+            {
+                let Some(direction) = wheel else {
+                    return Ok(Some(Event::SwitchWorld(view.name.clone())));
+                };
+                if let Some(world) = wm.worlds.get(&view.name) {
+                    let mut tabs = world.tab_set.lock().unwrap();
+                    if let Some(history) = tabs.background_history() {
+                        let max = super::widget::tail_start(
+                            history,
+                            world.display.show_tags,
+                            view.area.width,
+                            view.output(true).height,
+                        );
+                        let scroll = history
+                            .saved_scroll
+                            .get_or_insert_with(super::scroll_data::ScrollData::new);
+                        let pos = if scroll.active { scroll.pos } else { max };
+                        scroll.pos = if direction == "up" {
+                            pos.saturating_sub(5)
+                        } else {
+                            (pos + 5).min(max)
+                        };
+                        scroll.active = scroll.pos < max;
+                    }
+                }
+                return Ok(Some(Event::RefreshInput));
             }
         }
         if let Some(direction) = wheel {

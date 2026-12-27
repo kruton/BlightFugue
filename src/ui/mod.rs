@@ -30,5 +30,6 @@ pub(crate) mod top_area;
 mod ui_wrapper;
 mod user_interface;
 
+pub(crate) mod panes;
 pub(crate) mod status;
 pub(crate) mod widget;

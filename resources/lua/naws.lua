@@ -14,10 +14,11 @@ local function network_dimensions(width, height)
     return bytes
 end
 
-local function send_dimensions(width, height)
-    height = math.max(1, height - tonumber(blight._status("reserved", false)))
+local function send_dimensions()
     local name = blight.current_world() or "\0console"
     local last = naws_enabled[name]
+    if last and last.width and blight._pane("dimensions").hidden then return end
+    local width, height = ui.panes.dimensions()
     if last and last.width == width and last.height == height then return end
     naws_enabled[name] = {width = width, height = height}
     core.subneg_send(NAWS_PROTOCOL, network_dimensions(width, height))
@@ -32,7 +33,7 @@ core.on_protocol_enabled(function(proto)
     if proto == NAWS_PROTOCOL then
         mud.add_tag("NAWS")
         naws_enabled[blight.current_world() or "\0console"] = {}
-        send_dimensions(blight.terminal_dimensions())
+        send_dimensions()
     end
 end)
 
@@ -44,15 +45,13 @@ core.on_protocol_disabled(function(proto)
 end)
 
 -- When dimensions change, send an updated NAWS message when enabled.
-local function resize(width, height)
+local function resize()
     for world in pairs(naws_enabled) do
-        blight.with_world(world, function() send_dimensions(width, height) end)
+        blight.with_world(world, send_dimensions)
     end
 end
 blight.on_dimensions_change(resize)
 
 mud.on_disconnect(function() naws_enabled[blight.current_world() or "\0console"] = nil end)
 
-ui.status._resize = function()
-    resize(blight.terminal_dimensions())
-end
+ui.status._resize = resize

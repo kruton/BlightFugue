@@ -349,6 +349,9 @@ impl TabSet {
         Ok(())
     }
 
+    pub(crate) fn background_history(&mut self) -> Option<&mut History> {
+        self.tabs[self.active].history.as_mut()
+    }
     pub fn stash_active_history(&mut self, mut history: History) {
         history.set_activity(self.activity.clone());
         self.tabs[self.active].history = Some(history);

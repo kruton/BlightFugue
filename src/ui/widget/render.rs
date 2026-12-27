@@ -3,7 +3,7 @@ use crate::ui::{top_area::row_names, TopRowBody};
 use ansi_to_tui::IntoText;
 use ratatui::{
     layout::Rect,
-    style::{Color, Modifier, Style},
+    style::{Color, Style, Stylize},
     text::{Line, Span, Text},
     widgets::{Block, BorderType, Borders, Clear, Gauge, Paragraph},
     Frame,
@@ -13,6 +13,7 @@ use unicode_width::UnicodeWidthStr;
 
 #[derive(Default)]
 pub(crate) struct MouseTargets {
+    pub dividers: Vec<crate::ui::panes::Divider>,
     pub editor: Rect,
     pub offset: usize,
     pub popup: Option<Popup>,
@@ -50,6 +51,12 @@ fn ansi(text: &str) -> Text<'static> {
     text.as_bytes().into_text().unwrap_or_default()
 }
 
+pub(super) fn wrapped_rows(text: &str, width: u16) -> usize {
+    Paragraph::new(ansi(text))
+        .wrap(ratatui::widgets::Wrap { trim: false })
+        .line_count(width)
+}
+
 pub(super) fn plain(text: &str) -> String {
     String::from_utf8_lossy(&strip_ansi_escapes::strip(text)).replace(char::is_control, " ")
 }
@@ -81,7 +88,163 @@ fn editor(
     offset
 }
 
+pub(super) struct PageLine {
+    index: usize,
+    paragraph: Paragraph<'static>,
+    rect: Rect,
+}
+
+pub(in crate::ui) fn tail_start(
+    history: &super::History,
+    tags: bool,
+    width: u16,
+    height: u16,
+) -> usize {
+    page(history, None, tags, Rect::new(0, 0, width, height))
+        .last()
+        .map_or(0, |line| line.index)
+}
+
+fn page(
+    history: &super::History,
+    scroll: Option<&super::ScrollData>,
+    tags: bool,
+    area: Rect,
+) -> Vec<PageLine> {
+    let mut lines = vec![];
+    if area.is_empty() {
+        return lines;
+    }
+    let top = scroll.filter(|s| s.active).map(|s| s.pos);
+    let mut remaining = area.height;
+    for offset in 0..history.len().min(area.height as usize) {
+        let index = top.map_or(history.len() - 1 - offset, |i| i + offset);
+        if index >= history.len() {
+            break;
+        }
+        let entry = history.get(index);
+        let text = if tags {
+            entry.tagged_line().unwrap_or_default()
+        } else {
+            entry.line().to_string()
+        };
+        let mut paragraph =
+            Paragraph::new(ansi(&text)).wrap(ratatui::widgets::Wrap { trim: false });
+        if scroll
+            .and_then(|s| s.hilite.as_ref())
+            .is_some_and(|re| re.is_match(entry.clean_line()))
+        {
+            paragraph = paragraph.reversed()
+        }
+        let rows = paragraph
+            .line_count(area.width)
+            .max(1)
+            .min(u16::MAX as usize) as u16;
+        let h = rows.min(remaining);
+        let y = if top.is_some() {
+            area.bottom() - remaining
+        } else {
+            area.y + remaining - h
+        };
+        if top.is_none() {
+            paragraph = paragraph.scroll((rows - h, 0))
+        }
+        lines.push(PageLine {
+            index,
+            paragraph,
+            rect: Rect::new(area.x, y, area.width, h),
+        });
+        remaining -= h;
+        if remaining == 0 {
+            break;
+        }
+    }
+    lines
+}
+
 impl Model {
+    pub(super) fn prepare_panes(
+        &mut self,
+        wm: &mut crate::session::WorldManager,
+        size: ratatui::layout::Size,
+    ) -> bool {
+        let y = self.header_rows().len() as u16;
+        let area = Rect::new(
+            0,
+            y,
+            size.width,
+            size.height
+                .saturating_sub(y + 1 + self.status.rows.len() as u16 + self.gauges.len() as u16),
+        );
+        let (mut views, bars) = wm.panes.geometry(area, &wm.active_world);
+
+        if wm.panes.area != area {
+            wm.panes.drag = None;
+        }
+        wm.panes.area = area;
+
+        self.dividers = bars;
+        self.panes.clear();
+        let multi = views.len() > 1;
+        for view in &mut views {
+            let Some(world) = wm.worlds.get(&view.name) else {
+                continue;
+            };
+            let focused = view.name == wm.active_world;
+            let prompt = if focused { &self.prompt } else { &world.prompt };
+            view.has_prompt = !prompt.clean_line().trim().is_empty();
+            let output = view.output(multi);
+            let mut tabs = world.tab_set.lock().unwrap();
+            let mut label = view.label().to_owned();
+            if tabs.active_name() != "main" {
+                label.push_str(&format!(" · {}", tabs.active_name()))
+            }
+            if view.name != crate::session::CONSOLE && !world.connection.lock().unwrap().connected()
+            {
+                label.push_str(if world.connecting {
+                    " · connecting"
+                } else {
+                    " · offline"
+                })
+            }
+            if !focused {
+                let n = tabs.activity.lock().unwrap().unread();
+                if n > 0 {
+                    label.push_str(&format!(" · {n} unread"))
+                }
+            }
+            let page = if focused {
+                page(&self.history, Some(&self.scroll), self.show_tags, output)
+            } else if let Some(h) = tabs.background_history() {
+                page(h, h.saved_scroll.as_ref(), world.display.show_tags, output)
+            } else {
+                vec![]
+            };
+            self.panes.push(super::Pane {
+                #[cfg(all(feature = "accessibility", target_os = "linux"))]
+                latest: {
+                    let history = if focused {
+                        Some(&self.history)
+                    } else {
+                        tabs.background_history().map(|h| &*h)
+                    };
+                    history
+                        .filter(|h| !h.is_empty())
+                        .map(|h| h.get(h.len() - 1).clean_line().to_owned())
+                        .unwrap_or_default()
+                },
+                view: view.clone(),
+                label,
+                focused,
+                page,
+                prompt: prompt.line().into(),
+            });
+        }
+        let changed = wm.panes.views != views;
+        wm.panes.views = views;
+        changed
+    }
+
     fn palette(&self) -> (Color, Color, Color) {
         if self.options.high_contrast {
             (Color::Yellow, Color::Black, Color::White)
@@ -114,10 +277,24 @@ impl Model {
         rows
     }
 
+    fn prompt_inset(&self) -> u16 {
+        self.panes
+            .iter()
+            .rev()
+            .find(|p| p.view.area.x == 0)
+            .map_or_else(
+                || u16::from(!self.prompt.clean_line().trim().is_empty()),
+                |p| u16::from(p.view.has_prompt),
+            )
+    }
+
     pub(super) fn viewport(&self, height: u16) -> usize {
         (height as usize)
             .saturating_sub(
-                2 + self.header_rows().len() + self.status.rows.len() + self.gauges.len(),
+                1 + usize::from(self.prompt_inset())
+                    + self.header_rows().len()
+                    + self.status.rows.len()
+                    + self.gauges.len(),
             )
             .max(1)
     }
@@ -140,6 +317,21 @@ impl Model {
 
     pub(super) fn mark_visible_read(&self, size: ratatui::layout::Size) {
         if size.width == 0 || size.height < 2 || (self.picker.is_some() && fits_picker(size)) {
+            return;
+        }
+        if let Some(pane) = self.panes.iter().find(|p| p.focused) {
+            let bottom = size.height.saturating_sub(
+                1 + self.prompt_inset() + self.gauges.len() as u16 + self.status.rows.len() as u16,
+            );
+            let cover = self.suggestion_height(size.width, self.viewport(size.height)) as u16;
+            for line in &pane.page {
+                if cover == 0
+                    || line.rect.x >= 30
+                    || line.rect.bottom() <= bottom.saturating_sub(cover)
+                {
+                    self.history.mark_read(line.index, 1)
+                }
+            }
             return;
         }
         let height = self.viewport(size.height);
@@ -194,33 +386,39 @@ impl Model {
                 .gauge_style(Style::new().fg(accent).bg(bg));
             frame.render_widget(bar, row(area, end));
         }
-        if end > y + 1 {
-            end -= 1;
-            frame.render_widget(Paragraph::new(ansi(self.prompt.line())), row(area, end));
-        }
-        let height = (end - y) as usize;
-        let (start, count) = self.visible_rows(height);
-        for n in 0..count {
-            let line = self.history.get(start + n);
-            let text = if self.show_tags {
-                line.tagged_line().unwrap_or_default()
-            } else {
-                line.line().to_owned()
-            };
-            let mut style = Style::default();
-            if self
-                .scroll
-                .hilite
-                .as_ref()
-                .is_some_and(|re| re.is_match(line.clean_line()))
-            {
-                style = style.add_modifier(Modifier::REVERSED);
+        for bar in &self.dividers {
+            for r in bar.area.y..bar.area.bottom() {
+                let rule = if bar.vertical {
+                    "│".into()
+                } else {
+                    "─".repeat(bar.area.width as usize)
+                };
+                frame.render_widget(Paragraph::new(rule).style(band), row(bar.area, r));
             }
-            frame.render_widget(
-                Paragraph::new(ansi(&text)).style(style),
-                row(area, end - (count - n) as u16),
-            );
         }
+        for pane in &self.panes {
+            let a = pane.view.area;
+            if a.is_empty() {
+                continue;
+            }
+            if self.panes.len() > 1 {
+                let style = if pane.focused {
+                    band.fg(bg).bg(accent).bold()
+                } else {
+                    band
+                };
+                let marker = if pane.focused { "◆" } else { "◇" };
+                let label = format!("{marker} {}", plain(&pane.label));
+                frame.render_widget(Paragraph::new(label).style(style), row(a, a.y));
+            }
+            for line in &pane.page {
+                frame.render_widget(line.paragraph.clone(), line.rect)
+            }
+            if pane.view.has_prompt {
+                frame.render_widget(Paragraph::new(ansi(&pane.prompt)), row(a, a.bottom() - 1));
+            }
+        }
+        end = end.saturating_sub(self.prompt_inset()).max(y);
         let mut popup = None;
         if modal.is_none() && !self.suggestions.is_empty() {
             popup = self.draw_suggestions(frame, Rect::new(area.x, y, area.width, end - y));
@@ -240,6 +438,7 @@ impl Model {
             popup = Some(self.draw_picker(frame, picker));
         }
         MouseTargets {
+            dividers: self.dividers.clone(),
             editor: input,
             offset,
             popup,

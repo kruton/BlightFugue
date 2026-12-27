@@ -247,6 +247,54 @@ impl UserData for Blight {
             this.output_lines.push(line);
             Ok(())
         });
+        methods.add_function(
+            "_pane",
+            |ctx, (op, arg): (String, Option<String>)| -> LuaResult<mlua::Value> {
+                let ud: AnyUserData = ctx.globals().get("blight")?;
+                let this = ud.borrow::<Blight>()?;
+                if op != "list" && op != "dimensions" {
+                    this.main_writer
+                        .send(Event::Pane(op, arg.unwrap_or_default()))
+                        .map_err(mlua::Error::external)?;
+                    return Ok(mlua::Value::Nil);
+                }
+                let result = ctx.create_table()?;
+                let current = this
+                    .main_writer
+                    .current()
+                    .unwrap_or_else(|| crate::session::CONSOLE.into());
+                if let Some(manager) = &this.world_manager {
+                    let wm = manager.lock().unwrap();
+                    if op == "dimensions"
+                        && !wm.panes.views.is_empty()
+                        && !wm.panes.views.iter().any(|v| v.name == current)
+                    {
+                        result.set("hidden", true)?;
+                    }
+                    for v in &wm.panes.views {
+                        let multi = wm.panes.views.len() > 1;
+                        let height = v.output(multi).height.max(1);
+                        if op == "dimensions" {
+                            if v.name == current {
+                                result.set("width", v.area.width)?;
+                                result.set("height", height)?;
+                            }
+                            continue;
+                        }
+                        let t = ctx.create_table()?;
+                        t.set("world", v.label())?;
+                        t.set("id", v.id)?;
+                        t.set("focused", v.name == wm.active_world)?;
+                        t.set("x", v.area.x + 1)?;
+                        t.set("y", v.area.y + 1)?;
+                        t.set("width", v.area.width)?;
+                        t.set("height", height)?;
+                        result.push(t)?;
+                    }
+                }
+                Ok(mlua::Value::Table(result))
+            },
+        );
         methods.add_function("terminal_dimensions", |ctx, _: ()| {
             let this_aux = ctx.globals().get::<AnyUserData>("blight")?;
             let this = this_aux.borrow::<Blight>()?;

@@ -12,6 +12,30 @@ Ctrl-G restores your draft. See `/help history` for the other keys.
 Split mode, reader mode and terminals smaller than 24 columns or 8 rows
 use a one-line preview. Incoming text keeps arriving behind the picker.
 
+## World panes
+
+Use `/vsplit away` for side-by-side worlds or `/hsplit away` to stack
+them. See `/help worlds` for navigation and resizing.
+
+Lua can recreate a session layout once the widget screen is open.
+
+```lua
+ui.panes.vsplit("away")
+ui.panes.hsplit("console")
+ui.panes.resize(40)
+ui.panes.focus("up")
+```
+
+These actions are queued in order and operate on the focused pane.
+`ui.panes.close()`, `ui.panes.only()` and `ui.panes.balance()` match
+their slash commands. `ui.panes.list()` returns the last displayed layout
+with each pane's id, world, focused flag, one-based x and y origin, and
+output width and height. `ui.panes.dimensions()` returns the output width
+and height for the calling world when visible. Hidden worlds use the
+ordinary single-world calculation. Telnet NAWS keeps the last advertised
+size while a world is hidden. `blight.terminal_dimensions()` still returns
+the physical terminal size.
+
 ## Mouse
 
 Use `/set mouse_enabled on` if your saved settings disable mouse capture.

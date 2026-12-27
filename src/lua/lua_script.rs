@@ -259,6 +259,7 @@ fn create_lua_state(builder: LuaScriptBuilder, store: Option<Store>, next_timer_
             "plugins.lua",
             "telnet_charset.lua",
             "status.lua",
+            "panes.lua",
             "naws.lua",
         );
 
@@ -2716,6 +2717,35 @@ mod multi_world_tests {
             assert(ui.status.describe():find("full"))
         "##,
         );
+    }
+
+    #[test]
+    fn pane_naws_uses_each_worlds_output_and_skips_hidden_worlds() {
+        let (session, reader) = session();
+        let mut script = session.lua_script.lock().unwrap();
+        script.proto_enabled("a", 31);
+        script.proto_enabled("b", 31);
+        reader.try_iter().for_each(drop);
+        {
+            let mut wm = session.world_manager.lock().unwrap();
+            let area = ratatui::layout::Rect::new(0, 0, 80, 22);
+            wm.panes
+                .split(crate::session::CONSOLE, "a", true, area)
+                .unwrap();
+            wm.panes.views = wm.panes.geometry(area, "a").0;
+        }
+        script.refresh_naws();
+        script.refresh_naws();
+        let packets: Vec<_> = reader
+            .try_iter()
+            .filter_map(|e| session.unwrap_event(e))
+            .filter_map(|(event, origin)| match event {
+                Event::ProtoSubnegSend(_, 31, data) => Some((origin.unwrap(), data.to_vec())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(packets, vec![("a".into(), vec![0, 40, 0, 21])]);
+        eval(&script,Some("a"),"assert(ui.panes.list()[2].world=='a' and ui.panes.dimensions()==40 and blight.terminal_dimensions()==80)");
     }
 
     #[test]

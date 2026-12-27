@@ -9,6 +9,7 @@ use unicode_width::UnicodeWidthStr;
 type Point = (u16, u16);
 
 pub(super) struct Selection {
+    pub bounds: Option<ratatui::layout::Rect>,
     anchor: Point,
     end: Option<Point>,
     snapshot: Option<Buffer>,
@@ -17,6 +18,7 @@ pub(super) struct Selection {
 impl Selection {
     pub fn new(anchor: Point) -> Self {
         Self {
+            bounds: None,
             anchor,
             end: None,
             snapshot: None,
@@ -24,6 +26,14 @@ impl Selection {
     }
 
     pub fn drag(&mut self, end: Point) {
+        let end = if let Some(a) = self.bounds {
+            (
+                end.0.clamp(a.x, a.right() - 1),
+                end.1.clamp(a.y, a.bottom() - 1),
+            )
+        } else {
+            end
+        };
         if end != self.anchor || self.end.is_some() {
             self.end = Some(end);
         }
@@ -37,7 +47,7 @@ impl Selection {
         if (start.1, start.0) > (stop.1, stop.0) {
             std::mem::swap(&mut start, &mut stop);
         }
-        let area = buffer.area;
+        let area = self.bounds.unwrap_or(buffer.area).intersection(buffer.area);
         for y in start.1.max(area.y)..=stop.1.min(area.bottom().saturating_sub(1)) {
             let mut x = area.x;
             while x < area.right() && (y, x) <= (stop.1, stop.0) {
@@ -92,6 +102,20 @@ impl Selection {
 mod tests {
     use super::*;
     use ratatui::{layout::Rect, style::Style};
+
+    #[test]
+    fn drag_stays_in_original_pane() {
+        let mut buffer = Buffer::empty(Rect::new(0, 0, 12, 3));
+        for y in 0..3 {
+            buffer.set_string(0, y, "left|right", Style::default());
+        }
+        let mut selection = Selection::new((5, 1));
+        selection.bounds = Some(Rect::new(5, 0, 5, 2));
+        selection.drag((0, 0));
+        selection.render(&mut buffer);
+        assert_eq!(selection.text(), "right\nr");
+        assert_ne!(buffer[(0, 0)].bg, Color::Yellow);
+    }
 
     #[test]
     fn reverse_drag_copies_visible_text_once_in_reading_order() {
