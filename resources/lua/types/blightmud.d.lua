@@ -851,7 +851,7 @@ function ServersLib.remove(name) end
 ---@return Server
 function ServersLib.get(name) end
 
----Returns all saved servers.
+---Returns all saved servers sorted by name (case-sensitive).
 ---@return Server[]
 function ServersLib.get_all() end
 

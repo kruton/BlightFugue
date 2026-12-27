@@ -290,12 +290,7 @@ end)
 
 -- Server handling
 alias.add("^(?:/list_servers|/listworlds|/ls)$", function()
-    local stored = servers.get_all()
-    table.sort(stored, function(a, b)
-        return a.name < b.name
-    end)
-
-    for _, s in ipairs(stored) do
+    for _, s in ipairs(servers.get_all()) do
         local tls_str = cformat("TLS: <red>off<reset>")
         if s.tls then
             tls_str = cformat("TLS:  <green>on<reset>")

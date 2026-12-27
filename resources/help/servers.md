@@ -32,7 +32,7 @@ Returns a `Server` for the named server.
 ##
 
 ***servers.get_all() -> [Server]***
-Returns a list of all stored servers
+Returns all stored servers sorted by name (case-sensitive).
 
 ##
 

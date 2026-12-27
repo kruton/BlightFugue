@@ -208,14 +208,12 @@ impl UserData for Servers {
             }
         });
         methods.add_function("get_all", |_, ()| -> mlua::Result<Vec<Server>> {
-            let servers = ServerLoader::get()?;
-            Ok(servers
-                .iter()
-                .map(|(name, conn)| Server {
-                    name: name.to_string(),
-                    connection: conn.clone(),
-                })
-                .collect())
+            let mut servers: Vec<_> = ServerLoader::get()?
+                .into_iter()
+                .map(|(name, connection)| Server { name, connection })
+                .collect();
+            servers.sort_unstable_by(|a, b| a.name.cmp(&b.name));
+            Ok(servers)
         });
     }
 }
