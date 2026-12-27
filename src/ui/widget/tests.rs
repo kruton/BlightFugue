@@ -82,6 +82,14 @@ fn activity_counts_only_clear_for_visible_output_outside_the_popup() {
     model.mark_visible_read(size);
     assert_eq!(model.history.unread(), 14);
     model.picker = None;
+    model.suggestions = [Suggestion {
+        text: "/world".into(),
+        ..Default::default()
+    }]
+    .into();
+    model.mark_visible_read(size);
+    assert_eq!(model.history.unread(), 10);
+    model.suggestions = Arc::default();
     model.mark_visible_read(size);
     assert_eq!(model.history.unread(), 7);
     model.scroll.active = true;
@@ -115,4 +123,58 @@ fn default_bar_is_above_input_without_headers() {
     assert_ne!(buffer[(1, 8)].bg, buffer[(15, 8)].bg);
     assert_eq!(buffer[(39, 8)].fg, Color::Rgb(189, 193, 255));
     assert!(row(9).starts_with("›"));
+}
+
+#[test]
+fn command_suggestions_keep_focus_on_the_draft() {
+    let mut model = Model::new(History::for_tab(1), Options::default());
+    model.input = ("/con".into(), 4);
+    model.suggestions = ["/connect", "/console"]
+        .map(|text| Suggestion {
+            text: text.into(),
+            ..Default::default()
+        })
+        .into();
+    let mut terminal = ratatui::Terminal::new(TestBackend::new(40, 12)).unwrap();
+    let frame = terminal
+        .draw(|f| {
+            model.draw(f);
+        })
+        .unwrap();
+    let rows: Vec<String> = (0..12)
+        .map(|y| (0..40).map(|x| frame.buffer[(x, y)].symbol()).collect())
+        .collect();
+    assert!(rows.iter().any(|row| row.contains("› /connect")));
+    assert!(rows.iter().any(|row| row.contains("/console")));
+    assert!(rows[11].starts_with("› /con"));
+    assert_eq!(terminal.get_cursor_position().unwrap(), (6, 11).into());
+}
+
+#[test]
+fn fuzzy_match_highlights_only_the_matching_letters() {
+    use ratatui::style::Modifier;
+    let mut model = Model::new(History::for_tab(1), Options::default());
+    model.input = ("/ep".into(), 3);
+    model.suggestions = [Suggestion {
+        text: "/help".into(),
+        highlights: vec![3, 5],
+    }]
+    .into();
+    let mut terminal = ratatui::Terminal::new(TestBackend::new(40, 12)).unwrap();
+    for contrast in [false, true] {
+        model.options.high_contrast = contrast;
+        let frame = terminal
+            .draw(|f| {
+                model.draw(f);
+            })
+            .unwrap();
+        let marked: String = frame
+            .buffer
+            .content
+            .iter()
+            .filter(|cell| cell.modifier.contains(Modifier::UNDERLINED))
+            .map(|cell| cell.symbol())
+            .collect();
+        assert_eq!(marked, "ep");
+    }
 }

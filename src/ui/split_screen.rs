@@ -498,6 +498,7 @@ impl UserInterface for SplitScreen {
     }
 
     fn prepare_frame(&mut self, session: &crate::session::Session) {
+        session.command_buffer.lock().unwrap().popup_enabled = false;
         let mut worlds = session.world_manager.lock().unwrap();
         let more = if self.scroll_data.active {
             self.history

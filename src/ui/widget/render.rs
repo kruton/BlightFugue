@@ -4,7 +4,7 @@ use ansi_to_tui::IntoText;
 use ratatui::{
     layout::Rect,
     style::{Color, Modifier, Style},
-    text::Text,
+    text::{Line, Span, Text},
     widgets::{Block, BorderType, Borders, Clear, Gauge, Paragraph},
     Frame,
 };
@@ -95,12 +95,21 @@ impl Model {
         (start, (self.history.len() - start).min(height))
     }
 
+    fn suggestion_height(&self, width: u16, height: usize) -> usize {
+        if self.suggestions.is_empty() || width < 20 || height < 3 {
+            return 0;
+        }
+        (self.suggestions.len().min(6) + 2).min(height)
+    }
+
     pub(super) fn mark_visible_read(&self, size: ratatui::layout::Size) {
         if size.width == 0 || size.height < 2 || (self.picker.is_some() && fits_picker(size)) {
             return;
         }
-        let (start, count) = self.visible_rows(self.viewport(size.height));
-        self.history.mark_read(start, count);
+        let height = self.viewport(size.height);
+        let (start, count) = self.visible_rows(height);
+        let covered = self.suggestion_height(size.width, height);
+        self.history.mark_read(start, count.saturating_sub(covered));
     }
 
     pub(super) fn draw(&self, frame: &mut Frame) -> Option<Rect> {
@@ -176,6 +185,9 @@ impl Model {
                 row(area, end - (count - n) as u16),
             );
         }
+        if modal.is_none() && !self.suggestions.is_empty() {
+            self.draw_suggestions(frame, Rect::new(area.x, y, area.width, end - y));
+        }
         let input = row(area, bottom);
         frame.render_widget(Paragraph::new("› ").style(band.fg(accent).bold()), input);
         let input = Rect::new(input.x + 2, input.y, input.width.saturating_sub(2), 1);
@@ -188,6 +200,66 @@ impl Model {
             modal.is_none(),
         );
         modal.map(|picker| self.draw_picker(frame, picker))
+    }
+
+    fn draw_suggestions(&self, frame: &mut Frame, area: Rect) {
+        let height = self.suggestion_height(area.width, area.height.into()) as u16;
+        if height == 0 {
+            return;
+        }
+        let (accent, bg, fg) = self.palette();
+        let count = self.suggestions.len();
+        let visible = usize::from(height - 2);
+        let selected = self.selected_suggestion.unwrap_or(0).min(count - 1);
+        let first = selected.saturating_sub(visible / 2).min(count - visible);
+        let popup = Rect::new(area.x, area.bottom() - height, area.width.min(30), height);
+        let panel = Style::new().fg(fg).bg(bg);
+        let mut block = Block::default()
+            .borders(Borders::ALL)
+            .border_type(BorderType::Rounded)
+            .border_style(Style::new().fg(accent))
+            .style(panel)
+            .title(format!(" Suggestions  {}/{count} ", selected + 1));
+        if popup.width >= 27 {
+            block = block.title_bottom(if self.selected_suggestion.is_some() {
+                " Tab/Enter pick · Esc hide "
+            } else {
+                " Tab complete · Esc hide "
+            });
+        }
+        let inner = block.inner(popup);
+        frame.render_widget(Clear, popup);
+        frame.render_widget(block, popup);
+        for (i, command) in self
+            .suggestions
+            .iter()
+            .skip(first)
+            .take(visible)
+            .enumerate()
+        {
+            let (prefix, style) = if first + i == selected {
+                ("› ", panel.fg(bg).bg(accent).bold())
+            } else {
+                ("  ", panel)
+            };
+            let matched = style.underlined().bold().fg(if first + i == selected {
+                Color::Black
+            } else {
+                accent
+            });
+            let mut spans = vec![Span::raw(prefix)];
+            for (offset, ch) in command.text.chars().enumerate() {
+                let highlight = command.highlights.contains(&(offset + 1));
+                spans.push(Span::styled(
+                    ch.to_string(),
+                    if highlight { matched } else { style },
+                ));
+            }
+            frame.render_widget(
+                Paragraph::new(Line::from(spans)).style(style),
+                row(inner, inner.y + i as u16),
+            );
+        }
     }
 
     fn draw_picker(&self, frame: &mut Frame, picker: &Picker) -> Rect {

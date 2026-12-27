@@ -1,4 +1,5 @@
 use super::input::Input;
+use super::widget::Suggestion;
 use crate::event::QuitMethod;
 use crate::model::{Completions, Line, PromptMask, Servers};
 use crate::{event::Event, tts::TTSController};
@@ -42,6 +43,11 @@ impl CompletionStepData {
     }
 }
 
+struct Suggestions {
+    world: Option<String>,
+    items: Arc<[Suggestion]>,
+}
+
 pub struct CommandBuffer {
     buffer: Vec<char>,
     last_buffer: Vec<char>,
@@ -49,6 +55,10 @@ pub struct CommandBuffer {
     cursor_pos: usize,
     completion_tree: CompletionTree,
     completion: CompletionStepData,
+    pub(super) popup_enabled: bool,
+    pub(super) selected_suggestion: Option<usize>,
+    suggestions_hidden: bool,
+    suggestions: Option<Suggestions>,
     preview: Option<(String, usize)>,
     pub(crate) picker: Option<Arc<super::widget::Picker>>,
     prompt_mask: PromptMask,
@@ -85,6 +95,10 @@ impl CommandBuffer {
             cursor_pos: 0,
             completion_tree: completion,
             completion: CompletionStepData::default(),
+            popup_enabled: false,
+            selected_suggestion: None,
+            suggestions_hidden: false,
+            suggestions: None,
             preview: None,
             picker: None,
             prompt_mask: PromptMask::new(),
@@ -174,7 +188,6 @@ impl CommandBuffer {
             }
             Some((text, None, _)) => {
                 self.preview = None;
-                self.completion.clear();
                 self.last_buffer.clear();
                 self.set(text);
                 return Some(Event::UserInputBuffer(self.get_buffer(), self.get_pos()));
@@ -241,7 +254,7 @@ impl CommandBuffer {
             self.buffer.clear();
         }
 
-        self.clear_mask();
+        self.edited();
         self.cursor_pos = 0;
 
         cmd
@@ -292,18 +305,19 @@ impl CommandBuffer {
 
     pub(crate) fn delete_to_end(&mut self) {
         self.buffer.drain(self.cursor_pos..self.buffer.len());
-        self.clear_mask();
+        self.edited();
     }
 
     pub(crate) fn delete_from_start(&mut self) {
         self.buffer.drain(0..self.cursor_pos);
+        self.edited();
         self.cursor_pos = 0;
     }
 
     pub(crate) fn delete_right(&mut self) {
         if self.cursor_pos < self.buffer.len() {
             self.buffer.remove(self.cursor_pos);
-            self.clear_mask();
+            self.edited();
         }
     }
 
@@ -312,7 +326,7 @@ impl CommandBuffer {
         self.step_word_right();
         if origin != self.cursor_pos {
             self.buffer.drain(origin..self.cursor_pos);
-            self.clear_mask();
+            self.edited();
             self.cursor_pos = origin;
         }
     }
@@ -322,7 +336,7 @@ impl CommandBuffer {
         self.step_word_left();
         if origin != self.cursor_pos {
             self.buffer.drain(self.cursor_pos..origin);
-            self.clear_mask();
+            self.edited();
         }
     }
 
@@ -333,7 +347,7 @@ impl CommandBuffer {
             } else {
                 self.buffer.pop()
             };
-            self.clear_mask();
+            self.edited();
             self.step_left();
             removed
         } else {
@@ -347,9 +361,82 @@ impl CommandBuffer {
         } else {
             self.buffer.insert(self.cursor_pos, c);
         }
+        self.edited();
+        self.step_right();
+    }
+
+    fn edited(&mut self) {
         self.clear_mask();
         self.completion.clear();
-        self.step_right();
+        self.selected_suggestion = None;
+        self.suggestions_hidden = false;
+        self.suggestions = None;
+    }
+
+    fn matches(&mut self, world: Option<&str>) -> Arc<[Suggestion]> {
+        if self.buffer.is_empty() || self.cursor_pos != self.buffer.len() {
+            return Arc::default();
+        }
+        if let Some(cached) = &self.suggestions {
+            if cached.world.as_deref() == world {
+                return cached.items.clone();
+            }
+        }
+        let Some(script) = self.script.upgrade() else {
+            return Arc::default();
+        };
+        let items: Arc<[Suggestion]> = script
+            .lock()
+            .unwrap()
+            .suggestions(&self.get_buffer(), world)
+            .into();
+        self.selected_suggestion = None;
+        self.suggestions = Some(Suggestions {
+            world: world.map(str::to_owned),
+            items: items.clone(),
+        });
+        items
+    }
+
+    pub(super) fn suggestions(&mut self, world: Option<&str>) -> Arc<[Suggestion]> {
+        if self.suggestions_hidden
+            || self.preview.is_some()
+            || !self.completion.is_empty()
+            || !self.prompt_mask.is_empty()
+        {
+            return Arc::default();
+        }
+        self.matches(world)
+    }
+
+    fn suggestion_key(&mut self, key: &str, world: Option<&str>) -> Option<Event> {
+        if !self.popup_enabled {
+            return None;
+        }
+        let items = self.suggestions(world);
+        if items.is_empty() {
+            return None;
+        }
+        let (index, accept) = self.script.upgrade()?.lock().unwrap().suggestion_key(
+            world,
+            key,
+            self.selected_suggestion,
+            items.len(),
+        )?;
+        if index == 0 {
+            self.suggestions_hidden = true;
+            self.selected_suggestion = None;
+        } else {
+            let item = items.get(index - 1)?;
+            if accept {
+                self.set(item.text.clone());
+                self.suggestions_hidden = true;
+                return Some(Event::UserInputBuffer(self.get_buffer(), self.get_pos()));
+            }
+            self.selected_suggestion = Some(index - 1);
+            self.tts_ctrl.lock().unwrap().speak(&item.text, true);
+        }
+        Some(Event::RefreshInput)
     }
 
     pub(crate) fn tab_complete(&mut self) {
@@ -361,20 +448,33 @@ impl CommandBuffer {
             // Actualize the last buffer if the current is empty
             mem::swap(&mut self.last_buffer, &mut self.buffer);
             self.cursor_pos = self.buffer.len();
-        } else if self.buffer.len() > 1 {
+        } else {
             // Otherwise attempt a tab-complete
             if self.completion.is_empty() {
                 let mut completions = Completions::default();
                 let strbuf = self.get_buffer();
                 if let Some(script) = self.script.upgrade() {
-                    let mut script = script.lock().unwrap();
-                    completions.merge(match world {
-                        Some(name) => script.tab_complete_in(&strbuf, Some(name)),
-                        None => script.tab_complete(&strbuf),
-                    });
+                    let script = script.lock().unwrap();
+                    let displayed = script.displayed_world();
+                    let world = world.or(displayed.as_deref());
+                    if self.buffer.len() > 1 {
+                        completions.merge(script.tab_complete_in(&strbuf, world));
+                    }
+                    drop(script);
+                    let mut suggestions: Vec<_> = self
+                        .matches(world)
+                        .iter()
+                        .map(|item| item.text.clone())
+                        .collect();
+                    if let Some(index) = self.selected_suggestion.filter(|_| self.popup_enabled) {
+                        suggestions.rotate_left(index);
+                    }
+                    completions.add_all(&mut suggestions);
                 }
-                if let Some(mut options) = self.completion_tree.complete(&strbuf) {
-                    completions.add_all(&mut options);
+                if self.buffer.len() > 1 {
+                    if let Some(mut options) = self.completion_tree.complete(&strbuf) {
+                        completions.add_all(&mut options);
+                    }
                 }
 
                 // Remove duplicates but preserve order of occurence
@@ -400,7 +500,7 @@ impl CommandBuffer {
 
     pub fn clear(&mut self) {
         self.buffer.clear();
-        self.clear_mask();
+        self.edited();
         self.cursor_pos = self.buffer.len();
     }
 
@@ -420,7 +520,7 @@ impl CommandBuffer {
     pub fn set(&mut self, line: String) {
         self.cancel_preview();
         self.buffer = line.chars().collect();
-        self.clear_mask();
+        self.edited();
         self.cursor_pos = self.buffer.len();
     }
 
@@ -498,6 +598,12 @@ fn edit_input(
         return Ok(Some(event));
     }
 
+    if let Input::Key(name) = &input {
+        if let Some(event) = buffer.suggestion_key(name, Some(&session.active_world_name())) {
+            return Ok(Some(event));
+        }
+    }
+
     let orig_pos = buffer.get_pos();
     let orig_len = buffer.buffer.len();
     let mut bound = false;
@@ -511,8 +617,7 @@ fn edit_input(
             let pos = buffer.get_pos();
             buffer.buffer.splice(pos..pos, text.chars());
             buffer.cursor_pos += text.chars().count();
-            buffer.clear_mask();
-            buffer.completion.clear();
+            buffer.edited();
             buffer.last_buffer.clear();
         }
         Input::Key(name) if check_command_binds(&name, buffer, script, writer)? => bound = true,
@@ -813,6 +918,128 @@ mod command_test {
             matches!(rx.try_recv().unwrap(), Event::Owned(_,_,_,event) if matches!(*event, Event::UserInputBuffer(_, 3)))
         );
         assert!(rx.try_recv().is_err());
+    }
+
+    fn suggestion_buffer() -> (CommandBuffer, Arc<Mutex<crate::lua::LuaScript>>) {
+        let (tx, _rx) = channel();
+        let script = Arc::new(Mutex::new(
+            LuaScriptBuilder::new(tx).dimensions((80, 24)).build(),
+        ));
+        let buffer = CommandBuffer::new(
+            Arc::new(Mutex::new(TTSController::new(false, true))),
+            script.clone(),
+            false,
+        );
+        (buffer, script)
+    }
+
+    #[test]
+    fn lua_can_suggest_non_command_input() {
+        let (mut buffer, script) = suggestion_buffer();
+        script
+            .lock()
+            .unwrap()
+            .eval("ui.suggest = function(input) return {input .. ' north'} end")
+            .unwrap();
+        buffer.set("go".into());
+        assert_eq!(buffer.suggestions(None)[0].text, "go north");
+        buffer.tab_complete();
+        assert_eq!(buffer.get_buffer(), "go north");
+    }
+
+    #[test]
+    fn enter_only_completes_after_explicit_selection() {
+        let (mut buffer, _script) = suggestion_buffer();
+        buffer.popup_enabled = true;
+        buffer.set("/wo".into());
+        assert!(buffer.suggestion_key("enter", None).is_none());
+        buffer.suggestion_key("up", None);
+        assert!(matches!(buffer.suggestion_key("enter", None),
+            Some(Event::UserInputBuffer(text, 11)) if text == "/listworlds"));
+        assert_eq!(buffer.get_buffer(), "/listworlds");
+        assert!(buffer.suggestion_key("enter", None).is_none());
+        buffer.set("/con".into());
+        buffer.suggestion_key("down", None);
+        buffer.suggestion_key("up", None);
+        buffer.suggestion_key("enter", None);
+        assert_eq!(buffer.get_buffer(), "/connect");
+    }
+
+    #[test]
+    fn suggestion_keys_leave_the_draft_alone_until_tab() {
+        let (mut buffer, _script) = suggestion_buffer();
+        buffer.set("/con".into());
+        assert!(buffer.suggestion_key("down", None).is_none());
+        buffer.popup_enabled = true;
+        assert!(buffer.suggestion_key("down", None).is_some());
+        assert_eq!(buffer.get_buffer(), "/con");
+        assert_eq!(buffer.get_pos(), 4);
+        assert_eq!(buffer.selected_suggestion, Some(1));
+        assert!(buffer.suggestion_key("up", None).is_some());
+        assert_eq!(buffer.selected_suggestion, Some(0));
+        assert!(buffer.suggestion_key("up", None).is_some());
+        buffer.tab_complete();
+        assert_eq!(buffer.get_buffer(), "/disconnect");
+        assert!(buffer.suggestion_key("up", None).is_none());
+        buffer.set("/con".into());
+        assert!(buffer.suggestion_key("down", None).is_some());
+        buffer.push_key('n');
+        assert_eq!(buffer.selected_suggestion, None);
+        assert!(buffer.suggestion_key("esc", None).is_some());
+        assert!(buffer.suggestion_key("up", None).is_none());
+        assert_eq!(buffer.get_buffer(), "/conn");
+    }
+
+    #[test]
+    fn slash_suggestions_follow_the_draft_and_tab_cycles_matches() {
+        let (mut buffer, _script) = suggestion_buffer();
+        buffer.push_key('/');
+        let suggestions = buffer.suggestions(None);
+        assert!(suggestions.iter().any(|s| s.text == "/world"));
+        assert!(suggestions.iter().any(|s| s.text == "/lua"));
+        assert!(suggestions
+            .windows(2)
+            .all(|pair| pair[0].text < pair[1].text));
+        buffer.tab_complete();
+        assert_eq!(buffer.get_buffer(), suggestions[0].text);
+        assert!(buffer.suggestions(None).is_empty());
+
+        buffer.set("/ep".into());
+        let items = buffer.suggestions(None);
+        assert_eq!(items[0].text, "/help");
+        assert_eq!(items[0].highlights, [3, 5]);
+        buffer.tab_complete();
+        assert_eq!(buffer.get_buffer(), "/help");
+
+        buffer.set("/con".into());
+        let items = buffer.suggestions(None);
+        assert_eq!(items[0].text, "/connect");
+        assert_eq!(items[1].text, "/console");
+        buffer.tab_complete();
+        assert_eq!(buffer.get_buffer(), "/connect");
+        buffer.tab_complete();
+        assert_eq!(buffer.get_buffer(), "/console");
+        buffer.remove();
+        assert_eq!(buffer.suggestions(None)[0].text, "/console");
+        buffer.tab_complete();
+        assert_eq!(buffer.get_buffer(), "/console");
+        buffer.push_key(' ');
+        assert!(buffer.suggestions(None).is_empty());
+    }
+
+    #[test]
+    fn slash_suggestions_only_appear_at_the_end_of_a_command_name() {
+        let (mut buffer, _script) = suggestion_buffer();
+        for text in ["", "say /con", "/world /con", "/nonexistent", "/connect"] {
+            buffer.set(text.into());
+            assert!(buffer.suggestions(None).is_empty());
+        }
+        buffer.set("/con".into());
+        buffer.step_left();
+        assert!(buffer.suggestions(None).is_empty());
+        buffer.step_right();
+        buffer.preview = Some(("/".into(), 1));
+        assert!(buffer.suggestions(None).is_empty());
     }
 
     #[test]

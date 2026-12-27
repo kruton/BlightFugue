@@ -1248,8 +1248,23 @@ function StatusLib.clear(field, options) end
 function StatusLib.describe() end
 
 ---@class WidgetLib
+---@field commands string[] Slash command names for the default suggestion provider
 ---@field status StatusLib
 ui = {}
+
+---Returns complete replacement drafts in display order for the foreground world.
+---@param input string
+---@return string[]|nil
+---@return table<string, integer[]>|nil highlights One-based character positions by draft
+function ui.suggest(input) end
+
+---@param key string
+---@param index integer One-based highlighted suggestion
+---@param count integer
+---@param navigated boolean Whether a suggestion has been explicitly selected
+---@return integer|nil New index, zero to hide, or nil for normal key handling
+---@return boolean|nil accept Insert the selected suggestion in the editor
+function ui.suggestion_key(key, index, count, navigated) end
 
 ---@param options ListOptions
 ---@return WidgetList

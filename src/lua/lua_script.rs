@@ -14,6 +14,7 @@ use crate::lua::prompt_mask::PromptMask;
 use crate::lua::spellcheck::{self, Spellchecker};
 use crate::model::Completions;
 use crate::tools::util::expand_tilde;
+use crate::ui::widget::Suggestion;
 use crate::{event::Event, lua::servers::Servers, model, model::Line};
 use anyhow::Result;
 use log::{debug, info};
@@ -780,6 +781,57 @@ impl LuaScript {
         });
     }
 
+    pub(crate) fn suggestions(&self, input: &str, world: Option<&str>) -> Vec<Suggestion> {
+        self.exec_lua(&mut || {
+            self.with_world(world, || {
+                let ui: mlua::Table = self.state.globals().get("ui")?;
+                let suggest: mlua::Function = ui.get("suggest")?;
+                let (items, highlights) =
+                    suggest.call::<(Option<Vec<String>>, Option<mlua::Table>)>(input)?;
+                items
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|item| !item.is_empty() && !item.contains(char::is_control))
+                    .map(|text| {
+                        let positions = match &highlights {
+                            Some(table) => table.get::<Option<Vec<usize>>>(text.as_str())?,
+                            None => None,
+                        };
+                        Ok(Suggestion {
+                            text,
+                            highlights: positions.unwrap_or_default(),
+                        })
+                    })
+                    .collect()
+            })
+        })
+        .unwrap_or_default()
+    }
+
+    pub(crate) fn suggestion_key(
+        &self,
+        world: Option<&str>,
+        key: &str,
+        index: Option<usize>,
+        count: usize,
+    ) -> Option<(usize, bool)> {
+        self.exec_lua(&mut || {
+            self.with_world(world, || {
+                let ui: mlua::Table = self.state.globals().get("ui")?;
+                let callback: mlua::Function = ui.get("suggestion_key")?;
+                let (next, accept) = callback.call::<(Option<usize>, Option<bool>)>((
+                    key,
+                    index.unwrap_or(0) + 1,
+                    count,
+                    index.is_some(),
+                ))?;
+                Ok(next.map(|i| (i, accept.unwrap_or(false))))
+            })
+        })
+        .flatten()
+    }
+
+    #[cfg(test)]
     pub fn tab_complete(&mut self, input: &str) -> Completions {
         self.tab_complete_in(input, self.displayed_world().as_deref())
     }
@@ -2251,6 +2303,33 @@ mod multi_world_tests {
             Some(("hi [Äther]".into(), None, None))
         );
         script
+            .state
+            .load("assert(blight.current_world() == 'a')")
+            .exec()
+            .unwrap();
+    }
+
+    #[test]
+    fn live_suggestions_run_for_the_displayed_world_and_restore_the_event_context() {
+        let (session, _reader) = session();
+        session.world_manager.lock().unwrap().active_world = "b".into();
+        {
+            let script = session.lua_script.lock().unwrap();
+            eval(
+                &script,
+                None,
+                "ui.suggest = function(input) return {input .. blight.current_world()} end",
+            );
+            script.set_event_world(Some("a"));
+        }
+        let mut draft = session.command_buffer.lock().unwrap();
+        draft.set("/".into());
+        draft.tab_complete();
+        assert_eq!(draft.get_buffer(), "/b");
+        session
+            .lua_script
+            .lock()
+            .unwrap()
             .state
             .load("assert(blight.current_world() == 'a')")
             .exec()

@@ -85,11 +85,19 @@ impl Options {
     }
 }
 
+#[derive(Default)]
+pub(crate) struct Suggestion {
+    pub text: String,
+    pub highlights: Vec<usize>,
+}
+
 struct Model {
     options: Options,
     history: History,
     scroll: ScrollData,
     input: (String, usize),
+    suggestions: Arc<[Suggestion]>,
+    selected_suggestion: Option<usize>,
     prompt: Line,
     picker: Option<Arc<Picker>>,
     gauges: BTreeMap<String, Gauge>,
@@ -109,6 +117,8 @@ impl Model {
             history,
             scroll: ScrollData::new(),
             input: Default::default(),
+            suggestions: Arc::default(),
+            selected_suggestion: None,
             prompt: Line::from(""),
             picker: None,
             gauges: BTreeMap::new(),

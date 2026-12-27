@@ -1,5 +1,67 @@
 local ui = {}
 
+ui.commands = {
+    "/add_plugin", "/add_server", "/addworld", "/aliases", "/bg", "/clock", "/connect",
+    "/console", "/dc", "/disable_plugin", "/disconnect", "/enable_plugin", "/fg", "/help",
+    "/list_servers", "/listsockets", "/listworlds", "/load", "/load_plugin", "/ls",
+    "/lua", "/plugins", "/q", "/quit", "/rc", "/reconnect", "/remove_plugin",
+    "/remove_server", "/s", "/search", "/send", "/set", "/settings", "/start_log",
+    "/status", "/stop_log", "/switch", "/test", "/triggers", "/tts", "/tts_keypresses",
+    "/tts_rate", "/unworld", "/update_plugins", "/world"
+}
+
+local function match_positions(name, query)
+    local positions = {}
+    if #query == 0 then return positions end
+    local index = 0
+    for _, code in utf8.codes(name:lower()) do
+        index = index + 1
+        if index > 1 and code == query[#positions + 1] then
+            positions[#positions + 1] = index
+            if #positions == #query then return positions end
+        end
+    end
+end
+
+function ui.suggest(input)
+    if not input:match("^/%S*$") then return {} end
+    local query, prefix = {}, input:lower()
+    for _, code in utf8.codes(prefix:sub(2)) do
+        query[#query + 1] = code
+    end
+    local results, fuzzy, highlights = {}, {}, {}
+    local exact = false
+    for _, name in ipairs(ui.commands) do
+        if name == input then
+            exact = true
+        elseif not highlights[name] then
+            local positions = match_positions(name, query)
+            if positions then
+                highlights[name] = positions
+                local list = name:lower():sub(1, #prefix) == prefix and results or fuzzy
+                list[#list + 1] = name
+            end
+        end
+    end
+    table.sort(results)
+    if not exact then
+        table.sort(fuzzy, function(a, b)
+            local x, y = utf8.len(a), utf8.len(b)
+            if x ~= y then return x < y end
+            return a < b
+        end)
+        for _, name in ipairs(fuzzy) do results[#results + 1] = name end
+    end
+    return results, highlights
+end
+
+function ui.suggestion_key(key, index, count, navigated)
+    if navigated and (key == "enter" or key == "ctrl-j") then return index, true end
+    if key == "down" then return index % count + 1 end
+    if key == "up" then return (index - 2) % count + 1 end
+    if key == "esc" then return 0 end
+end
+
 local function matches(commands, query, newest_first)
     local chars = {}
     for _, code in utf8.codes(query) do

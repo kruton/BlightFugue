@@ -155,7 +155,10 @@ impl UserInterface for WidgetScreen {
     }
 
     fn prepare_frame(&mut self, session: &Session) {
-        let buffer = session.command_buffer.lock().unwrap();
+        let mut buffer = session.command_buffer.lock().unwrap();
+        buffer.popup_enabled = self.size.width >= 20 && self.page() >= 3;
+        self.model.suggestions = buffer.suggestions(Some(&session.active_world_name()));
+        self.model.selected_suggestion = buffer.selected_suggestion;
         let picker = buffer.picker.clone();
         if picker.is_some() || self.model.picker.is_some() {
             self.model.input = if picker.is_some() && super::render::fits_picker(self.size) {

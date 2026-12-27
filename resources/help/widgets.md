@@ -12,6 +12,54 @@ Ctrl-G restores your draft. See `/help history` for the other keys.
 Split mode, reader mode and terminals smaller than 24 columns or 8 rows
 use a one-line preview. Incoming text keeps arriving behind the picker.
 
+## Command suggestions
+
+Type `/` at the start of the input line to see matching commands. Keep
+typing to narrow the list. Match letters in order, even when separated.
+For example, `/ep` finds `/help` and underlines the `e` and `p`. Prefixes
+come first, followed by shorter fuzzy matches.
+
+Up and Down move the highlight without changing
+your draft and wrap at either end. Tab inserts the highlighted match.
+Press Tab again to cycle through completions. After moving the highlight,
+Enter inserts the selected suggestion and a second Enter submits it.
+Without moving the highlight, Enter submits what you typed.
+Esc hides the popup until the next edit and restores Up and Down for
+history. Tab also works in split and reader modes.
+
+Add a command name alongside your alias in a startup script.
+
+```lua
+alias.add("^/homebase$", function() mud.send("recall") end)
+table.insert(ui.commands, "/homebase")
+```
+
+The list is shared across worlds. To offer suggestions for one world
+or for other kinds of input, wrap the Lua function in a startup script.
+
+```lua
+local defaults = ui.suggest
+function ui.suggest(input)
+    if blight.current_world() == "Aardwolf" and input == "go" then
+        return {"go north", "go south"}
+    end
+    return defaults(input)
+end
+```
+
+Return a list of complete drafts in display order, or nil for no
+suggestions. An optional second return value maps each draft to the
+one-based character positions to underline. For example,
+`return {"/help"}, {["/help"] = {3, 5}}` highlights the letters in `/ep`.
+Keep this function fast and free of side effects. The
+editor caches results until the draft changes. Existing
+`blight.on_complete` callbacks run only on Tab and take priority.
+
+To customize popup keys, override `ui.suggestion_key(key, index, count, navigated)`.
+Return a one-based selection, zero to dismiss, or nil to pass the key
+through to normal bindings. Return `index, true` to insert the choice.
+The `navigated` flag indicates that the user has moved the highlight.
+
 ## Accessibility and motion
 
 - `/set high_contrast on` uses black, white and yellow for widget controls.
