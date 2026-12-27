@@ -152,3 +152,19 @@ ui.jobs()
     script.dialog_key("enter", None);
     eval(&script, None, "assert(not ui.kill(job))");
 }
+
+#[test]
+fn play_watches() {
+    let (session, _events) = session();
+    session.world_manager.lock().unwrap().active_world = "a".into();
+    let script = session.lua_script.lock().unwrap();
+    eval(&script, None, r#"ui.watch("waves")"#);
+    let mut line = crate::model::Line::from("Alice WAVES");
+    line.world = Some("b".into());
+    script.on_mud_output(&mut line);
+    assert!(line.line().contains("33m"));
+    assert!(script
+        .get_output_lines()
+        .iter()
+        .any(|l| l.clean_line().contains("[Watch b]")));
+}

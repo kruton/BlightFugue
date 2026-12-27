@@ -303,3 +303,10 @@ editor and queues each line with the literal prefix and a default
 interval of half a second. No shell or file expansion is performed.
 Use `/ps` to select a job to cancel or `/kill id`. Jobs stay with their
 world across switches and stop at disconnect or reload.
+
+## Watch list
+
+`/watch Alice|pages you` adds a case-insensitive regex for all worlds.
+Matches are highlighted and background matches are also printed in the
+foreground with the source world. Use `/watch` to select a rule to remove
+or `/unwatch pattern`. Rules are session-local.

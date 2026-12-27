@@ -241,3 +241,36 @@ function ui.jobs()
     picker:show()
 end
 command("ps",ui.jobs)
+
+local watches = {}
+function ui.watch(pattern)
+    if pattern=="" then
+        local items = {}
+        for key in pairs(watches) do items[#items+1] = key end
+        table.sort(items)
+        local p = ui.list({modal=true,title="Watch patterns",items=items,help="Enter removes"})
+        p:on_select(function(key) watches[key]=nil end)
+        return p:show()
+    end
+    local ok,re = pcall(regex.new,pattern,{case_insensitive=true})
+    if not ok or not re then return print("Invalid watch pattern") end
+    watches[pattern] = re
+end
+command("watch",ui.watch)
+command("unwatch",function(key) watches[key]=nil end)
+mud.add_output_listener(function(line)
+    if line:gag() or line:prompt() then return line end
+    for _,re in pairs(watches) do
+        if re:test(line:line()) then
+            line:replace("\27[1;33m"..(line:replacement() or line:raw()).."\27[0m")
+            if blight.active_world()~=blight.current_world() then
+                local name = label(world())
+                blight.with_foreground(function()
+                    print("[Watch "..name.."] "..line:line())
+                end)
+            end
+            break
+        end
+    end
+    return line
+end)
