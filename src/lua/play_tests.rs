@@ -120,3 +120,35 @@ fn play_trigger_form() {
         assert_eq!(line.clean_line(), expected);
     }
 }
+
+#[test]
+fn play_jobs() {
+    let (session, _events) = session();
+    session.world_manager.lock().unwrap().active_world = "a".into();
+    let script = session.lua_script.lock().unwrap();
+    eval(
+        &script,
+        Some("a"),
+        r#"
+assert(not ui.schedule(1,{"test"}))
+local api=debug.getmetatable(blight).__index
+local original=api.is_connected
+api.is_connected=function() return true end
+assert(not ui.schedule(0,{"x"}))
+job=assert(ui.schedule(1,{"look"},3))
+api.is_connected=original
+ui.jobs()
+"#,
+    );
+    assert_eq!(
+        session.world_manager.lock().unwrap().worlds["a"]
+            .dialog
+            .as_ref()
+            .unwrap()
+            .items
+            .len(),
+        1
+    );
+    script.dialog_key("enter", None);
+    eval(&script, None, "assert(not ui.kill(job))");
+}

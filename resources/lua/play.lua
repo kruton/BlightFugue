@@ -173,3 +173,71 @@ function ui.trigger_form(pattern)
     return form
 end
 command("trigger",ui.trigger_form)
+
+local jobs = {}
+function ui.kill(id)
+    if not id or not jobs[id] then return false end
+    jobs[id] = nil
+    timer.remove(id)
+    return true
+end
+
+function ui.schedule(seconds, commands, count)
+    local owner = blight.current_world()
+    if not owner or not blight.is_connected(owner) then return nil,"World is disconnected" end
+    if not seconds or seconds < 0.05 or seconds > 86400 or #commands==0 or
+       (count and (count < 0 or count > 1000000 or count%1~=0)) then
+        return nil,"Use 0.05–86400 seconds and a nonnegative integer count"
+    end
+    local job = {owner=owner,interval=seconds,count=count or #commands,sent=0}
+    local id
+    id = timer.add(seconds,job.count,function()
+        if jobs[id] ~= job then return end
+        if not blight.is_connected(owner) then ui.kill(id); return end
+        mud.send_to(owner,commands[1 + job.sent % #commands])
+        job.sent = job.sent+1
+        if job.sent==job.count then jobs[id]=nil end
+    end,{world=owner})
+    jobs[id] = job
+    return id
+end
+local function stop_jobs(owner)
+    for id,j in pairs(jobs) do if owner==j.owner then ui.kill(id) end end
+end
+mud.on_disconnect(function() stop_jobs(world()) end)
+local clear_play = ui._clear_play
+function ui._clear_play(owner)
+    stop_jobs(owner)
+    clear_play(owner)
+end
+command("repeat",function(args)
+    local seconds,count,text = args:match("^(%S+) +(%d+) +(.+)$")
+    if not text then return print("Usage: /repeat seconds count command") end
+    local id,err = ui.schedule(tonumber(seconds),{text},tonumber(count))
+    print(err or "Started job "..tostring(id))
+end)
+command("quote",function(args)
+    local delay,prefix = args:match("^(%S+) *(.*)$")
+    ui.editor({title="Quote lines",action="Queue",save=function(text)
+        local commands = lines(text)
+        for i,line in ipairs(commands) do commands[i]=(prefix or "")..line end
+        local id,err = ui.schedule(tonumber(delay or "0.5"),commands)
+        if id then print("Started job "..id) end
+        return err
+    end})
+end)
+command("kill",function(arg)
+    print(ui.kill(tonumber(arg)) and "Job cancelled" or "Unknown job")
+end)
+function ui.jobs()
+    local items = {}
+    for id,j in pairs(jobs) do
+        items[#items+1] = string.format("%d  %s  %d/%s  every %gs",id,j.owner,j.sent,
+            j.count==0 and "∞" or tostring(j.count),j.interval)
+    end
+    table.sort(items)
+    local picker = ui.list({modal=true,title="Jobs",items=items,help="Enter cancels job"})
+    picker:on_select(function(item) ui.kill(tonumber(item:match("^%d+"))) end)
+    picker:show()
+end
+command("ps",ui.jobs)

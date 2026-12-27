@@ -294,3 +294,12 @@ Use `/trigger [regex]` to highlight, gag, replace or send a literal reply
 when a line matches. Choose Once only for a single match. Replacements
 support regex captures such as `$1`. Triggers last until removed or
 scripts are reloaded. Use `/triggers` to inspect them.
+
+## Background jobs
+
+`/repeat 2 5 look` sends look five times, two seconds apart. Count zero
+repeats until cancelled. `/quote [seconds [prefix]]` opens a multiline
+editor and queues each line with the literal prefix and a default
+interval of half a second. No shell or file expansion is performed.
+Use `/ps` to select a job to cancel or `/kill id`. Jobs stay with their
+world across switches and stop at disconnect or reload.
