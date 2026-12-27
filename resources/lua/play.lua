@@ -55,3 +55,23 @@ function ui.complete_words(input)
     end
     return items
 end
+
+function ui.activity(query)
+    local items, names = {}, {}
+    local worlds = blight.worlds()
+    table.sort(worlds,function(a,b)
+        if a.unread ~= b.unread then return a.unread > b.unread end
+        return a.id < b.id
+    end)
+    for _,w in ipairs(worlds) do
+        local state = w.connected and "online" or w.pending and "connecting" or w.retrying and "retrying" or "offline"
+        local idle = w.last_output and string.format("%ds",math.max(0,os.time()-w.last_output)) or "—"
+        local item = string.format("%s  %d unread  %s  %s  %s",w.name,w.unread,state,idle,w.latest or "")
+        items[#items+1],names[item] = item,w.name
+    end
+    local picker = ui.list({modal=true,title="Activity",items=items,query=query,help="Enter to focus"})
+    picker:on_select(function(item) blight.switch_world(names[item]) end)
+    picker:show()
+end
+command("activity",ui.activity)
+blight.bind("alt-a",ui.activity)

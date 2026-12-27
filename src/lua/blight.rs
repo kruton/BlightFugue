@@ -1009,6 +1009,10 @@ impl UserData for Blight {
                                 .unwrap()
                                 .unread(),
                         )?;
+                        if let Some(last) = world.recent.back() {
+                            w_table.set("last_output", last.time)?;
+                            w_table.set("latest", last.text.as_str())?;
+                        }
                         w_table.set("pending", world.connecting)?;
                         w_table.set("retrying", world.retry_pending)?;
                         w_table.set("active", name == &mgr.active_world)?;

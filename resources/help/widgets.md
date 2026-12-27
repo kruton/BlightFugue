@@ -266,3 +266,9 @@ and `blight.copy_text(text)`.
 Type at least two letters of the final word and press Tab to complete
 a name or word from the current world's last 150 output lines. Tab cycles
 through alternatives. Custom completion callbacks take priority.
+
+## Activity
+
+Alt-A or `/activity [query]` opens a searchable snapshot of worlds,
+sorted by unread count. Each entry includes connection state, seconds
+since the last output and a preview. Enter focuses that world.

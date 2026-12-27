@@ -44,3 +44,22 @@ fn play_word_completion() {
     assert_eq!(words.get(0).unwrap(), "tell Alice");
     assert!(words.get(1).is_none());
 }
+
+#[test]
+fn play_activity() {
+    let (session, _events) = session();
+    session.world_manager.lock().unwrap().active_world = "a".into();
+    let script = session.lua_script.lock().unwrap();
+    {
+        let mut wm = session.world_manager.lock().unwrap();
+        let line = crate::model::Line::from("recent message");
+        let b = wm.worlds.get_mut("b").unwrap();
+        b.remember(&line);
+        b.tab_set.lock().unwrap().route_background(&line);
+    }
+    eval(&script, Some("a"), "ui.activity()");
+    let wm = session.world_manager.lock().unwrap();
+    let items = &wm.worlds["a"].dialog.as_ref().unwrap().items;
+    assert!(items[0].starts_with("b  1 unread"));
+    assert!(items[0].ends_with("recent message"));
+}
