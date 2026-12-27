@@ -272,3 +272,12 @@ through alternatives. Custom completion callbacks take priority.
 Alt-A or `/activity [query]` opens a searchable snapshot of worlds,
 sorted by unread count. Each entry includes connection state, seconds
 since the last output and a preview. Enter focuses that world.
+
+## Multiline editing
+
+`/edit [text]` opens a multiline draft. Alt-E starts with a copy of the
+command line. Paste or type text, undo with Ctrl-Z, redo with Ctrl-Y and
+Tab to Send lines. Enter inside the text inserts a newline. Each line is
+sent literally to the owning world. Esc discards the copy. Scripts can
+call `ui.editor({title="Notes",text="",save=function(text) ... end})`.
+Return an error string from save to keep the editor open.

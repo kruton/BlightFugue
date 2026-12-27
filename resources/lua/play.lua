@@ -75,3 +75,62 @@ function ui.activity(query)
 end
 command("activity",ui.activity)
 blight.bind("alt-a",ui.activity)
+
+local states = {}
+local function state()
+    local key = world()
+    if not states[key] then states[key] = {} end
+    return states[key]
+end
+function ui._clear_play(key) states[key] = nil end
+
+local function lines(text)
+    local result = {}
+    for line in (text:gsub("\r\n?", "\n") .. "\n"):gmatch("([^\n]*)\n") do
+        result[#result+1] = line
+    end
+    return result
+end
+
+function ui.editor(opts)
+    opts = opts or {}
+    local value = opts.text or ""
+    local editor = ui.window({title=opts.title or "Compose", width=100,
+        help="Enter newline  Tab controls  Ctrl-Z undo  Ctrl-Y redo  Esc cancel",
+        children={
+            ui.textarea({id="body",label="›",value=value}),
+            ui.label({id="error",label=""}),
+            ui.row({ui.button({id="save",label=opts.action or "Save"}),
+                    ui.button({id="cancel",label="Cancel"})})
+        }})
+    local undo,redo = {},{}
+    editor:on_change("body",function(next_value)
+        undo[#undo+1],value,redo = value,next_value,{}
+        if #undo>50 then table.remove(undo,1) end
+    end)
+    local function revert(src,dst)
+        if #src==0 then return end
+        dst[#dst+1],value = value,table.remove(src)
+        editor:set("body",value)
+        editor:focus("body")
+    end
+    editor:on_key("ctrl-z",function() revert(undo,redo) end)
+    editor:on_key("ctrl-y",function() revert(redo,undo) end)
+    editor:on_click("save",function()
+        local err = opts.save(editor:get("body"))
+        if err then editor:update("error",{label=err}); editor:focus("body")
+        else editor:close() end
+    end)
+    editor:on_click("cancel",function() editor:close() end)
+    editor:show()
+    return editor
+end
+
+function ui.compose(text)
+    return ui.editor({text=text,action="Send lines",save=function(body)
+        if not blight.is_connected() then return "World is disconnected" end
+        for _,line in ipairs(lines(body)) do mud.send_to(world(),line) end
+    end})
+end
+command("edit",ui.compose)
+blight.bind("alt-e",function() ui.compose(prompt.get()) end)

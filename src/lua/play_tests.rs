@@ -63,3 +63,19 @@ fn play_activity() {
     assert!(items[0].starts_with("b  1 unread"));
     assert!(items[0].ends_with("recent message"));
 }
+
+#[test]
+fn play_editor() {
+    let (session, _events) = session();
+    session.world_manager.lock().unwrap().active_world = "a".into();
+    let script = session.lua_script.lock().unwrap();
+    eval(
+        &script,
+        None,
+        r#"ui.editor({text="hello",save=function(s) saved=s end})"#,
+    );
+    for k in ["enter", "界", "ctrl-z", "ctrl-y", "tab", "enter"] {
+        script.dialog_key(k, None);
+    }
+    eval(&script, None, r#"assert(saved=="hello\n界")"#);
+}

@@ -260,7 +260,10 @@ function ui.window(opts)
         end
     end
     function win:refresh() render() end
+    local keys = {}
+    function win:on_key(key,handler) keys[key]=handler end
     function win:_key(key,data)
+        if keys[key] then return keys[key](self,data) end
         if key == "esc" or key == "ctrl-c" or key == "ctrl-g" then
             self:close()
             emit("cancel")

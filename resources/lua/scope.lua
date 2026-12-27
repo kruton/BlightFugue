@@ -49,6 +49,7 @@ function scope.cleanup(world)
     end
     scope.modules[world] = nil
     ui._clear_dialogs(world)
+    ui._clear_play(world)
     gmcp._cleanup_world(world)
     msdp._cleanup_world(world)
     trigger.clear_world(world)
