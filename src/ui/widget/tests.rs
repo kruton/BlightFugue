@@ -178,3 +178,37 @@ fn fuzzy_match_highlights_only_the_matching_letters() {
         assert_eq!(marked, "ep");
     }
 }
+
+#[test]
+fn mouse_targets_follow_scrolled_rows_and_ignore_borders() {
+    let mut model = Model::new(History::for_tab(1), Options::default());
+    model.suggestions = (0..12)
+        .map(|n| Suggestion {
+            text: format!("/item{n}"),
+            ..Default::default()
+        })
+        .collect();
+    model.selected_suggestion = Some(11);
+    let mut terminal = ratatui::Terminal::new(TestBackend::new(44, 16)).unwrap();
+    terminal
+        .draw(|frame| {
+            let popup = model.draw(frame).popup.unwrap();
+            assert_eq!(popup.index(2, popup.rows.y), Some(6));
+            assert_eq!(popup.index(2, popup.rows.bottom() - 1), Some(11));
+            assert_eq!(popup.index(2, popup.area.y), None);
+            assert_eq!(popup.index(0, popup.rows.y), None);
+            assert_eq!(popup.index(2, popup.rows.bottom()), None);
+        })
+        .unwrap();
+
+    model.picker = Some(sample());
+    terminal
+        .draw(|frame| {
+            let popup = model.draw(frame).popup.unwrap();
+            let x = popup.rows.x + 3;
+            assert_eq!(popup.index(x, popup.rows.y - 1), None);
+            assert_eq!(popup.index(x, popup.rows.y + 1), Some(1));
+            assert_eq!(popup.index(x, popup.rows.y + 2), None);
+        })
+        .unwrap();
+}

@@ -1,19 +1,19 @@
-use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseEventKind};
+use crossterm::event::{
+    Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
 
 #[derive(Debug, PartialEq)]
 pub(super) enum Input {
     Char(char),
     Key(String),
     Paste(String),
-    #[cfg(all(feature = "accessibility", target_os = "linux"))]
+    Mouse(MouseEvent),
     PickerAction {
         picker: std::sync::Arc<super::widget::Picker>,
         index: usize,
         activate: bool,
     },
     Resize,
-    ScrollUp,
-    ScrollDown,
 }
 
 impl Input {
@@ -22,8 +22,11 @@ impl Input {
             Event::Key(key) if key.kind != KeyEventKind::Release => Self::from_key(key),
             Event::Resize(..) => Some(Self::Resize),
             Event::Mouse(mouse) => match mouse.kind {
-                MouseEventKind::ScrollUp => Some(Self::ScrollUp),
-                MouseEventKind::ScrollDown => Some(Self::ScrollDown),
+                MouseEventKind::ScrollUp
+                | MouseEventKind::ScrollDown
+                | MouseEventKind::Down(MouseButton::Left)
+                | MouseEventKind::Drag(MouseButton::Left)
+                | MouseEventKind::Up(MouseButton::Left) => Some(Self::Mouse(mouse)),
                 _ => None,
             },
             Event::Paste(text) => {
@@ -153,13 +156,23 @@ mod tests {
         let mouse = |kind| {
             Input::from_event(Event::Mouse(MouseEvent {
                 kind,
-                column: 0,
-                row: 0,
+                column: 12,
+                row: 9,
                 modifiers: KeyModifiers::NONE,
             }))
         };
-        assert_eq!(mouse(MouseEventKind::ScrollUp), Some(Input::ScrollUp));
-        assert_eq!(mouse(MouseEventKind::ScrollDown), Some(Input::ScrollDown));
+        for kind in [
+            MouseEventKind::Down(MouseButton::Left),
+            MouseEventKind::Drag(MouseButton::Left),
+            MouseEventKind::Up(MouseButton::Left),
+            MouseEventKind::ScrollUp,
+            MouseEventKind::ScrollDown,
+        ] {
+            assert!(
+                matches!(mouse(kind), Some(Input::Mouse(e)) if e.kind == kind && e.column == 12 && e.row == 9)
+            );
+        }
+        assert_eq!(mouse(MouseEventKind::Down(MouseButton::Right)), None);
         assert_eq!(mouse(MouseEventKind::Moved), None);
     }
 }

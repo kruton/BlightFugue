@@ -114,6 +114,7 @@ pub enum Event {
     RemoveTimer(u32),
     ResetScript,
     ScrollBottom,
+    MouseSelection(crossterm::event::MouseEvent),
     ScrollDown,
     ScrollLock(bool),
     ScrollTop,

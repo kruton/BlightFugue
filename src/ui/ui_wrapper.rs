@@ -247,6 +247,10 @@ impl UserInterface for UiWrapper {
         self.screen.remove_top_row(selector)
     }
 
+    fn select_text(&mut self, mouse: crossterm::event::MouseEvent) -> Result<()> {
+        self.screen.select_text(mouse)
+    }
+
     fn prepare_frame(&mut self, session: &Session) {
         self.screen.prepare_frame(session);
     }

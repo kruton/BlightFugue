@@ -56,6 +56,8 @@ function ui.suggest(input)
 end
 
 function ui.suggestion_key(key, index, count, navigated)
+    if key == "click" then return index, true end
+    if key == "outside" then return 0 end
     if navigated and (key == "enter" or key == "ctrl-j") then return index, true end
     if key == "down" then return index % count + 1 end
     if key == "up" then return (index - 2) % count + 1 end
@@ -121,6 +123,8 @@ function ui.list(opts)
         elseif key == "enter" and results[index] then
             if selected then return selected(results[index], index) end
             return results[index]
+        elseif key == "wheel-up" then index = math.max(1, index - 1)
+        elseif key == "wheel-down" then index = math.min(#results, index + 1)
         elseif key == "up" or key == "ctrl-p" or key == "ctrl-r" then
             local step = opts.newest_first and 1 or -1
             index = math.max(1, math.min(index + step, #results))

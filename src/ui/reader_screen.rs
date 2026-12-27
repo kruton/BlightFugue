@@ -491,7 +491,11 @@ impl UserInterface for ReaderScreen {
     }
 
     fn prepare_frame(&mut self, session: &crate::session::Session) {
-        session.command_buffer.lock().unwrap().popup_enabled = false;
+        {
+            let mut buffer = session.command_buffer.lock().unwrap();
+            buffer.popup_enabled = false;
+            buffer.mouse = Default::default();
+        }
         let mut worlds = session.world_manager.lock().unwrap();
         let more = if self.scroll_data.active {
             self.transcript

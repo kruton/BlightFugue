@@ -724,6 +724,14 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
                     }
                 };
             }
+            Event::MouseSelection(mouse) => {
+                if origin
+                    .as_ref()
+                    .is_none_or(|name| name == &session.active_world_name())
+                {
+                    screen.select_text(mouse)?;
+                }
+            }
             Event::ScrollLock(_)
             | Event::ScrollUp
             | Event::ScrollDown

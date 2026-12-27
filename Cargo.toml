@@ -25,7 +25,7 @@ audio = ["rodio"]
 
 [dependencies]
 libmudtelnet = "2.0.2"
-crossterm = "0.29"
+crossterm = { version = "0.29", features = ["osc52"] }
 ratatui = { version = "0.30", default-features = false }
 ratatui-crossterm = { version = "0.1.2", default-features = false, features = ["crossterm_0_29", "unstable-backend-writer"] }
 ansi-to-tui = "9"

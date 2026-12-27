@@ -1,9 +1,10 @@
 use super::input::Input;
-use super::widget::Suggestion;
+use super::widget::{MouseTargets, PopupKind, Suggestion};
 use crate::event::QuitMethod;
 use crate::model::{Completions, Line, PromptMask, Servers};
 use crate::{event::Event, tts::TTSController};
 use crate::{lua::LuaScript, lua::UiEvent, session::Session, SaveData};
+use crossterm::event::{MouseEvent, MouseEventKind};
 use log::debug;
 use rs_complete::CompletionTree;
 use std::collections::HashSet;
@@ -55,6 +56,8 @@ pub struct CommandBuffer {
     cursor_pos: usize,
     completion_tree: CompletionTree,
     completion: CompletionStepData,
+    pub(super) mouse: MouseTargets,
+    pressed: Option<(u16, u16)>,
     pub(super) popup_enabled: bool,
     pub(super) selected_suggestion: Option<usize>,
     suggestions_hidden: bool,
@@ -95,6 +98,8 @@ impl CommandBuffer {
             cursor_pos: 0,
             completion_tree: completion,
             completion: CompletionStepData::default(),
+            mouse: MouseTargets::default(),
+            pressed: None,
             popup_enabled: false,
             selected_suggestion: None,
             suggestions_hidden: false,
@@ -158,10 +163,8 @@ impl CommandBuffer {
 
     fn preview_key(&mut self, key: &Input, script: &Arc<Mutex<LuaScript>>) -> Option<Event> {
         self.preview.as_ref()?;
-        #[cfg(all(feature = "accessibility", target_os = "linux"))]
         let target;
         let (name, paste) = match key {
-            #[cfg(all(feature = "accessibility", target_os = "linux"))]
             Input::PickerAction {
                 index, activate, ..
             } => {
@@ -439,6 +442,122 @@ impl CommandBuffer {
         Some(Event::RefreshInput)
     }
 
+    fn mouse_event(
+        &mut self,
+        mouse: MouseEvent,
+        session: &Session,
+    ) -> anyhow::Result<Option<Event>> {
+        let (x, y) = (mouse.column, mouse.row);
+        if matches!(
+            mouse.kind,
+            MouseEventKind::Down(_) | MouseEventKind::Drag(_) | MouseEventKind::Up(_)
+        ) {
+            let selection = Event::MouseSelection(mouse);
+            match mouse.kind {
+                MouseEventKind::Down(_) => self.pressed = Some((x, y)),
+                MouseEventKind::Drag(_) => self.pressed = None,
+                MouseEventKind::Up(_) if self.pressed.take() == Some((x, y)) => {
+                    session.main_writer.send(
+                        session
+                            .lua_script
+                            .lock()
+                            .unwrap()
+                            .capture_display_event(selection),
+                    )?;
+                    return self.mouse_click_or_scroll(mouse, session);
+                }
+                _ => {}
+            }
+            return Ok(Some(selection));
+        }
+        self.mouse_click_or_scroll(mouse, session)
+    }
+
+    fn mouse_click_or_scroll(
+        &mut self,
+        mouse: MouseEvent,
+        session: &Session,
+    ) -> anyhow::Result<Option<Event>> {
+        let (x, y) = (mouse.column, mouse.row);
+        let wheel = match mouse.kind {
+            MouseEventKind::ScrollUp => Some("up"),
+            MouseEventKind::ScrollDown => Some("down"),
+            _ => None,
+        };
+        let mut dismissed = None;
+        if let Some(popup) = &self.mouse.popup {
+            let inside = popup.area.contains((x, y).into());
+            let index = popup.index(x, y);
+            match &popup.kind {
+                PopupKind::Picker(picker) => {
+                    if !self.picker.as_ref().is_some_and(|p| Arc::ptr_eq(p, picker)) {
+                        return Ok(None);
+                    }
+                    let action = match (wheel, index) {
+                        (Some(direction), _) if inside => Input::Key(format!("wheel-{direction}")),
+                        (None, Some(index)) => Input::PickerAction {
+                            picker: picker.clone(),
+                            index,
+                            activate: true,
+                        },
+                        _ => return Ok(None),
+                    };
+                    let event = self.preview_key(&action, &session.lua_script);
+                    handle_script_ui_io(self, &session.lua_script, &session.main_writer)?;
+                    return Ok(event);
+                }
+                PopupKind::Suggestions(items) => {
+                    if !self
+                        .suggestions
+                        .as_ref()
+                        .is_some_and(|s| Arc::ptr_eq(&s.items, items))
+                    {
+                        return Ok(None);
+                    }
+                    let world = session.active_world_name();
+                    if inside {
+                        let key = match (wheel, index) {
+                            (Some(direction), _) => direction,
+                            (None, Some(index)) => {
+                                self.selected_suggestion = Some(index);
+                                "click"
+                            }
+                            _ => return Ok(None),
+                        };
+                        return Ok(self.suggestion_key(key, Some(&world)));
+                    }
+                    if wheel.is_none() {
+                        dismissed = self.suggestion_key("outside", Some(&world));
+                    }
+                }
+            }
+        }
+        if let Some(direction) = wheel {
+            return Ok(Some(if direction == "up" {
+                Event::ScrollUp
+            } else {
+                Event::ScrollDown
+            }));
+        }
+        if self.preview.is_none()
+            && self.prompt_mask.is_empty()
+            && self.mouse.editor.contains((x, y).into())
+        {
+            let column = self.mouse.offset + usize::from(x - self.mouse.editor.x);
+            let mut width = 0;
+            self.cursor_pos = self
+                .buffer
+                .iter()
+                .take_while(|&&ch| {
+                    width += unicode_width::UnicodeWidthChar::width(ch).unwrap_or(0);
+                    width <= column
+                })
+                .count();
+            return Ok(Some(Event::UserInputCursor(self.cursor_pos)));
+        }
+        Ok(dismissed)
+    }
+
     pub(crate) fn tab_complete(&mut self) {
         self.complete_in(None);
     }
@@ -593,6 +712,9 @@ fn edit_input(
 ) -> anyhow::Result<Option<Event>> {
     let writer = &session.main_writer;
     let script = &session.lua_script;
+    if let Input::Mouse(mouse) = input {
+        return buffer.mouse_event(mouse, session);
+    }
     if let Some(event) = buffer.preview_key(&input, script) {
         handle_script_ui_io(buffer, script, writer)?;
         return Ok(Some(event));
@@ -668,11 +790,9 @@ fn edit_input(
 pub(super) fn handle_input(session: &Session, input: Input) -> anyhow::Result<()> {
     let event = match input {
         Input::Resize => Event::Redraw,
-        Input::ScrollUp => Event::ScrollUp,
-        Input::ScrollDown => Event::ScrollDown,
+
         _ => {
             let mut buffer = session.command_buffer.lock().unwrap();
-            #[cfg(all(feature = "accessibility", target_os = "linux"))]
             if let Input::PickerAction { picker, .. } = &input {
                 if !buffer
                     .picker
@@ -686,7 +806,13 @@ pub(super) fn handle_input(session: &Session, input: Input) -> anyhow::Result<()
                 return Ok(());
             };
             let mut lua = session.lua_script.lock().unwrap();
-            if !matches!(event, Event::RefreshInput) {
+            if !matches!(
+                event,
+                Event::RefreshInput
+                    | Event::MouseSelection(_)
+                    | Event::ScrollUp
+                    | Event::ScrollDown
+            ) {
                 lua.set_prompt_mask_content(buffer.get_mask());
                 lua.set_prompt_content(buffer.get_buffer(), buffer.get_pos());
             }

@@ -12,6 +12,21 @@ Ctrl-G restores your draft. See `/help history` for the other keys.
 Split mode, reader mode and terminals smaller than 24 columns or 8 rows
 use a one-line preview. Incoming text keeps arriving behind the picker.
 
+## Mouse
+
+Use `/set mouse_enabled on` if your saved settings disable mouse capture.
+
+- Click a suggestion to put it in the editor. Click outside to dismiss it.
+- Click in the input line to move the cursor.
+- Click a history or Lua list item to choose it.
+- Use the wheel over a list to move the highlight or over output to scroll.
+- Drag with the left button to highlight visible text. Release to copy
+  the selection to the terminal clipboard. A drag never activates a row.
+
+Blightmud sends plain text using OSC 52. Your terminal and any multiplexer
+must allow clipboard writes. If copying is blocked, use your terminal's
+selection modifier (often Shift) or `/set mouse_enabled off`.
+
 ## Command suggestions
 
 Type `/` at the start of the input line to see matching commands. Keep
@@ -59,6 +74,7 @@ To customize popup keys, override `ui.suggestion_key(key, index, count, navigate
 Return a one-based selection, zero to dismiss, or nil to pass the key
 through to normal bindings. Return `index, true` to insert the choice.
 The `navigated` flag indicates that the user has moved the highlight.
+A click passes `click` and the clicked index, or `outside` for dismissal.
 
 ## Accessibility and motion
 

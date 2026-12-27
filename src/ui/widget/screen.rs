@@ -1,4 +1,4 @@
-use super::{Model, Options};
+use super::{selection::Selection, Model, Options};
 use crate::{
     io::SaveData,
     model::{Line, Regex, Settings, TagMask},
@@ -11,6 +11,7 @@ use crate::{
     },
 };
 use anyhow::Result;
+use crossterm::event::{MouseEvent, MouseEventKind};
 use ratatui::{layout::Size, Terminal};
 use ratatui_crossterm::CrosstermBackend;
 use std::{io::Write, time::Duration};
@@ -24,6 +25,7 @@ use {
 pub struct WidgetScreen {
     terminal: Terminal<CrosstermBackend<Box<dyn Write>>>,
     model: Model,
+    selection: Option<Selection>,
     size: Size,
     mask: TagMask,
     #[cfg(feature = "animations")]
@@ -43,6 +45,7 @@ impl WidgetScreen {
         Ok(Self {
             terminal,
             size,
+            selection: None,
             model: Model::new(history, Options::read(settings)?),
             mask: TagMask::default(),
             #[cfg(feature = "animations")]
@@ -75,14 +78,15 @@ impl WidgetScreen {
         let _ = popup;
     }
 
-    fn draw(&mut self) -> Result<()> {
+    fn draw(&mut self) -> Result<super::MouseTargets> {
+        let mut targets = super::MouseTargets::default();
         self.terminal.draw(|frame| {
-            let _popup = self.model.draw(frame);
+            targets = self.model.draw(frame);
             #[cfg(feature = "animations")]
             if self.effects.is_running() {
                 let now = Instant::now();
                 let area = if self.popup_effect {
-                    _popup.unwrap_or_default()
+                    targets.popup.as_ref().map(|p| p.area).unwrap_or_default()
                 } else {
                     Rect::new(
                         0,
@@ -98,8 +102,11 @@ impl WidgetScreen {
                 );
                 self.last_frame = now;
             }
+            if let Some(selection) = &mut self.selection {
+                selection.render(frame.buffer_mut());
+            }
         })?;
-        Ok(())
+        Ok(targets)
     }
 
     fn append(&mut self, line: &Line) {
@@ -135,7 +142,30 @@ impl WidgetScreen {
 }
 
 impl UserInterface for WidgetScreen {
+    fn select_text(&mut self, mouse: MouseEvent) -> Result<()> {
+        let point = (mouse.column, mouse.row);
+        match mouse.kind {
+            MouseEventKind::Down(_) => self.selection = Some(Selection::new(point)),
+            MouseEventKind::Drag(_) => {
+                if let Some(selection) = &mut self.selection {
+                    selection.drag(point);
+                }
+            }
+            MouseEventKind::Up(_) => {
+                if let Some(mut selection) = self.selection.take() {
+                    selection.drag(point);
+                    if let Err(err) = selection.copy(self.terminal.backend_mut().writer_mut()) {
+                        self.print_error(&format!("Clipboard copy failed: {err}"));
+                    }
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
     fn setup(&mut self) -> Result<()> {
+        self.selection = None;
         self.size = self.terminal.size()?;
         self.model.options = Options::read(&Settings::try_load()?)?;
         #[cfg(feature = "animations")]
@@ -187,7 +217,9 @@ impl UserInterface for WidgetScreen {
         let mut worlds = session.world_manager.lock().unwrap();
         let height = worlds.layout(&worlds.active_world).height();
         self.model.status.rows.resize(height, Vec::new());
-        self.model.mark_visible_read(self.size);
+        if self.selection.is_none() {
+            self.model.mark_visible_read(self.size);
+        }
         let more = if self.model.scroll.active {
             self.model
                 .history
@@ -200,13 +232,15 @@ impl UserInterface for WidgetScreen {
         self.model.status = worlds.bar(&worlds.active_world, more);
     }
 
-    fn refresh(&mut self, _session: &Session) -> Result<()> {
+    fn refresh(&mut self, session: &Session) -> Result<()> {
         #[cfg(all(feature = "accessibility", target_os = "linux"))]
         if let Some(bridge) = &mut self.bridge {
-            bridge.dispatch(_session)?;
+            bridge.dispatch(session)?;
             bridge.publish(&self.model);
         }
-        self.draw()
+        let targets = self.draw()?;
+        session.command_buffer.lock().unwrap().mouse = targets;
+        Ok(())
     }
 
     fn wake_after(&self) -> Option<Duration> {
@@ -285,6 +319,7 @@ impl UserInterface for WidgetScreen {
         self.model.prompt = line.clone();
     }
     fn print_prompt_input(&mut self, text: &str, pos: usize) {
+        self.selection = None;
         self.model.input = (text.into(), pos);
     }
     fn clear_output_area(&mut self) -> Result<()> {
@@ -427,6 +462,7 @@ impl UserInterface for WidgetScreen {
         Ok(())
     }
     fn swap_history(&mut self, mut next: History) -> Result<History> {
+        self.selection = None;
         next.show_eviction_notice();
         next.set_tag_mask(self.mask.clone());
         self.model.history.saved_scroll = Some(self.model.scroll.clone());

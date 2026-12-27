@@ -78,6 +78,9 @@ pub trait UserInterface {
     fn add_top_row(&mut self, opts: TopRowOpts) -> Result<()>;
     /// Remove a Lua-added top row. Built-ins refuse removal.
     fn remove_top_row(&mut self, selector: TopRowSelector) -> Result<()>;
+    fn select_text(&mut self, _mouse: crossterm::event::MouseEvent) -> Result<()> {
+        Ok(())
+    }
     fn flush(&mut self);
     fn prepare_frame(&mut self, _session: &crate::session::Session) {}
     fn refresh(&mut self, _session: &crate::session::Session) -> Result<()> {

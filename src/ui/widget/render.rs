@@ -1,4 +1,4 @@
-use super::{Focus, Model, Picker};
+use super::{Focus, Model, Picker, Suggestion};
 use crate::ui::{top_area::row_names, TopRowBody};
 use ansi_to_tui::IntoText;
 use ratatui::{
@@ -8,7 +8,35 @@ use ratatui::{
     widgets::{Block, BorderType, Borders, Clear, Gauge, Paragraph},
     Frame,
 };
+use std::sync::Arc;
 use unicode_width::UnicodeWidthStr;
+
+#[derive(Default)]
+pub(crate) struct MouseTargets {
+    pub editor: Rect,
+    pub offset: usize,
+    pub popup: Option<Popup>,
+}
+
+pub(crate) struct Popup {
+    pub area: Rect,
+    pub rows: Rect,
+    pub first: usize,
+    pub kind: PopupKind,
+}
+
+pub(crate) enum PopupKind {
+    Suggestions(Arc<[Suggestion]>),
+    Picker(Arc<Picker>),
+}
+
+impl Popup {
+    pub fn index(&self, x: u16, y: u16) -> Option<usize> {
+        self.rows
+            .contains((x, y).into())
+            .then(|| self.first + usize::from(y - self.rows.y))
+    }
+}
 
 pub(super) fn fits_picker(size: ratatui::layout::Size) -> bool {
     size.width >= 24 && size.height >= 8
@@ -26,9 +54,16 @@ pub(super) fn plain(text: &str) -> String {
     String::from_utf8_lossy(&strip_ansi_escapes::strip(text)).replace(char::is_control, " ")
 }
 
-fn editor(frame: &mut Frame, area: Rect, text: &str, pos: usize, style: Style, focused: bool) {
+fn editor(
+    frame: &mut Frame,
+    area: Rect,
+    text: &str,
+    pos: usize,
+    style: Style,
+    focused: bool,
+) -> usize {
     if area.is_empty() {
-        return;
+        return 0;
     }
     let visible = plain(text);
     let before = visible.chars().take(pos).collect::<String>();
@@ -43,6 +78,7 @@ fn editor(frame: &mut Frame, area: Rect, text: &str, pos: usize, style: Style, f
     if focused {
         frame.set_cursor_position((area.x + (cursor - offset) as u16, area.y));
     }
+    offset
 }
 
 impl Model {
@@ -112,10 +148,10 @@ impl Model {
         self.history.mark_read(start, count.saturating_sub(covered));
     }
 
-    pub(super) fn draw(&self, frame: &mut Frame) -> Option<Rect> {
+    pub(super) fn draw(&self, frame: &mut Frame) -> MouseTargets {
         let area = frame.area();
         if area.is_empty() {
-            return None;
+            return MouseTargets::default();
         }
         let (accent, bg, fg) = self.palette();
         let band = Style::new().fg(fg).bg(bg);
@@ -185,13 +221,14 @@ impl Model {
                 row(area, end - (count - n) as u16),
             );
         }
+        let mut popup = None;
         if modal.is_none() && !self.suggestions.is_empty() {
-            self.draw_suggestions(frame, Rect::new(area.x, y, area.width, end - y));
+            popup = self.draw_suggestions(frame, Rect::new(area.x, y, area.width, end - y));
         }
         let input = row(area, bottom);
         frame.render_widget(Paragraph::new("› ").style(band.fg(accent).bold()), input);
         let input = Rect::new(input.x + 2, input.y, input.width.saturating_sub(2), 1);
-        editor(
+        let offset = editor(
             frame,
             input,
             &self.input.0,
@@ -199,13 +236,20 @@ impl Model {
             band,
             modal.is_none(),
         );
-        modal.map(|picker| self.draw_picker(frame, picker))
+        if let Some(picker) = modal {
+            popup = Some(self.draw_picker(frame, picker));
+        }
+        MouseTargets {
+            editor: input,
+            offset,
+            popup,
+        }
     }
 
-    fn draw_suggestions(&self, frame: &mut Frame, area: Rect) {
+    fn draw_suggestions(&self, frame: &mut Frame, area: Rect) -> Option<Popup> {
         let height = self.suggestion_height(area.width, area.height.into()) as u16;
         if height == 0 {
-            return;
+            return None;
         }
         let (accent, bg, fg) = self.palette();
         let count = self.suggestions.len();
@@ -260,9 +304,15 @@ impl Model {
                 row(inner, inner.y + i as u16),
             );
         }
+        Some(Popup {
+            area: popup,
+            rows: inner,
+            first,
+            kind: PopupKind::Suggestions(self.suggestions.clone()),
+        })
     }
 
-    fn draw_picker(&self, frame: &mut Frame, picker: &Picker) -> Rect {
+    fn draw_picker(&self, frame: &mut Frame, picker: &Arc<Picker>) -> Popup {
         let area = frame.area();
         let (accent, bg, fg) = self.palette();
         let width = (area.width.saturating_sub(4)).min(76);
@@ -336,6 +386,16 @@ impl Model {
             panel,
             true,
         );
-        popup
+        Popup {
+            area: popup,
+            rows: Rect::new(
+                inner.x,
+                inner.y + 1,
+                inner.width,
+                capacity.min(picker.items.len()) as u16,
+            ),
+            first,
+            kind: PopupKind::Picker(picker.clone()),
+        }
     }
 }

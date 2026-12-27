@@ -1,6 +1,8 @@
 """Run after cargo build. Requires tmux and Python 3."""
 
+import base64
 import os
+import shlex
 import select
 import socket
 import subprocess
@@ -43,6 +45,45 @@ def wait_status(text, *, visible=True):
     raise AssertionError(f"Unexpected status for {text!r}: {rows[-4:]}")
 
 
+def mouse(column, row, button=0):
+    sequence = f"\x1b[<{button};{column + 1};{row + 1}M"
+    if button == 0:
+        sequence += f"\x1b[<0;{column + 1};{row + 1}m"
+    tmux("send-keys", "-H", *(f"{byte:02x}" for byte in sequence.encode()))
+
+
+def mouse_on(text, button=0):
+    wait_for(text)
+    rows = tmux("capture-pane", "-p").splitlines()
+    for y, row in reversed(list(enumerate(rows[:-1]))):
+        if text in row:
+            mouse(row.index(text), y, button)
+            return
+    raise AssertionError(f"No row for {text}")
+
+
+def drag_to_copy(text):
+    wait_for(text)
+    rows = tmux("capture-pane", "-p").splitlines()
+    y = max(i for i, row in enumerate(rows[:-1]) if text in row) + 1
+    x = rows[y - 1].index(text) + 1
+    end = x + len(text) - 1
+    with tempfile.NamedTemporaryFile() as capture:
+        tmux("set-option", "-s", "set-clipboard", "off")
+        tmux("pipe-pane", "cat > " + shlex.quote(capture.name))
+        try:
+            sequence = f"\x1b[<0;{x};{y}M\x1b[<32;{end};{y}M\x1b[<0;{end};{y}m"
+            tmux("send-keys", "-H", *(f"{byte:02x}" for byte in sequence.encode()))
+            expected = b"\x1b]52;c;" + base64.b64encode(text.encode())
+            deadline = time.monotonic() + 5
+            while expected not in Path(capture.name).read_bytes():
+                if time.monotonic() > deadline:
+                    raise AssertionError("Missing OSC 52 clipboard output")
+                time.sleep(0.05)
+        finally:
+            tmux("pipe-pane")
+
+
 def expect_silence(*peers):
     readable, _, _ = select.select(peers, [], [], 0.2)
     for peer in readable:
@@ -65,6 +106,10 @@ def exercise(first, second):
     a = f"127.0.0.1:{first.getsockname()[1]}"
     b = f"127.0.0.1:{second.getsockname()[1]}"
     wait_status(" (no world) ")
+    assert tmux("display-message", "-p", "#{mouse_any_flag}").strip() == "1"
+    tmux("send-keys", "/set mouse_enabled off", "Enter")
+    wait_for("mouse_enabled => off")
+    assert tmux("display-message", "-p", "#{mouse_any_flag}").strip() == "0"
     wait_for("›", input_line=True)
     tmux("send-keys", "/")
     wait_for("Tab complete")
@@ -277,6 +322,30 @@ def exercise_widgets(a, b, first, second):
     tmux("send-keys", "/set widget_mode on", "Enter")
     wait_for("›", input_line=True)
     wait_status(f" {a} ")
+    tmux("send-keys", "/wo")
+    drag_to_copy("/listworlds")
+    wait_for("› /wo", input_line=True)
+    mouse_on("/listworlds", 65)
+    wait_for("› /unworld")
+    mouse_on("/listworlds")
+    wait_for("› /listworlds", input_line=True)
+    expect_silence(first, second)
+    tmux("send-keys", "C-u", "/wo")
+    wait_for("Tab complete")
+    mouse(60, 2)
+    time.sleep(0.15)
+    wait_for("› /wo", input_line=True)
+    assert "Tab complete" not in tmux("capture-pane", "-p")
+    tmux("send-keys", "C-u", "a界c")
+    wait_for("› a界c", input_line=True)
+    mouse(5, len(tmux("capture-pane", "-p").splitlines()) - 1)
+    tmux("send-keys", "b")
+    wait_for("› a界bc", input_line=True)
+    tmux("send-keys", "C-a", "C-k", "F4")
+    mouse_on("south")
+    wait_for("› go south", input_line=True)
+    expect_silence(first, second)
+    tmux("send-keys", "C-u")
     tmux("send-keys", "/status add hp --row 2", "Enter")
     tmux("send-keys", '/lua ui.status.set("hp","HP 95")', "Enter")
     rows = wait_status("HP 95")
@@ -307,7 +376,7 @@ def exercise_widgets(a, b, first, second):
     wait_for("live-while-open")
     wait_status(f" {a} ")
     wait_for("Command history  Global")
-    tmux("send-keys", "Enter")
+    mouse_on("› say hello")
     wait_for("› say hello", input_line=True)
     wait_status(f" {a} ")
     expect_silence(first, second)

@@ -87,7 +87,7 @@ impl Default for Settings {
         let mut settings: HashMap<String, bool> = HashMap::new();
         settings.insert(LOGGING_ENABLED.to_string(), false);
         settings.insert(TTS_ENABLED.to_string(), true);
-        settings.insert(MOUSE_ENABLED.to_string(), false);
+        settings.insert(MOUSE_ENABLED.to_string(), true);
         settings.insert(SAVE_HISTORY.to_string(), false);
         settings.insert(CONFIRM_QUIT.to_string(), true);
         settings.insert(SCROLL_SPLIT.to_string(), true);
@@ -137,6 +137,15 @@ impl From<HashMap<String, bool>> for Settings {
 #[cfg(test)]
 mod settings_test {
     use super::*;
+
+    #[test]
+    fn mouse_capture_defaults_on_and_preserves_saved_preferences() {
+        let mut settings = Settings::default();
+        assert!(settings.get(MOUSE_ENABLED).unwrap());
+        settings.set(MOUSE_ENABLED, false).unwrap();
+        settings.on_load();
+        assert!(!settings.get(MOUSE_ENABLED).unwrap());
+    }
 
     #[test]
     fn default_screen_and_command_replay() {

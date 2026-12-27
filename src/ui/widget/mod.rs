@@ -8,6 +8,8 @@ use std::{
 
 mod render;
 mod screen;
+mod selection;
+pub(super) use render::{MouseTargets, PopupKind};
 pub use screen::WidgetScreen;
 #[cfg(all(feature = "accessibility", target_os = "linux"))]
 mod accessibility;

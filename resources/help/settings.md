@@ -40,7 +40,7 @@ Available settings are:
 
 - `logging_enabled`     See `/help logging`
 - `log_timestamps`      Add timestamps to session log lines. See `/help logging`
-- `mouse_enabled`       Enable mouse wheel scrolling in split mode.
+- `mouse_enabled`       Enable mouse interaction in widget and split modes.
                         (See additional details below)
 - `save_history`        Save your last 100 commands to disk.
 - `command_search`      Makes command history context aware (See info below for details).
@@ -69,11 +69,10 @@ Available settings are:
 ##
 
 ***mouse_enabled***
-This mode will capture mouse events to the terminal in order to allow mouse
-scroll-wheel scrolling. One of the more noticable effects of this is that mouse
-text selection won't work in blightmud. So far holding `shift` (or `cmd` on
-some Apple devices) will allow you to select text using the mouse as normal on
-most terminal emulators (every one we have encountered so far).
+Mouse capture defaults to on. Use `/set mouse_enabled off` to let the
+terminal handle the mouse. Reader mode always releases it. In split
+mode the wheel scrolls output. In widget mode you can also click items
+and drag to copy text. See `/help widgets`.
 
 ***command_search***
 Makes command history stepping context aware.
