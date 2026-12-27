@@ -310,3 +310,13 @@ world across switches and stop at disconnect or reload.
 Matches are highlighted and background matches are also printed in the
 foreground with the source world. Use `/watch` to select a rule to remove
 or `/unwatch pattern`. Rules are session-local.
+
+## Keyboard presets
+
+`/keymap bash` gives Home and End command-line movement. The Emacs
+preset retains scrollback Home and End. Both add Ctrl-W to delete a
+word. `/keymap vim` lets Esc start a small normal mode with h, l, 0,
+$, x and i or a to resume editing. Esc again cancels those edits.
+`/keymap default` restores previous bindings. `/keys [key]` lists keys
+and assigns a global action for this session. Call `ui.keymap("bash")`
+in startup Lua to select a preset each time.

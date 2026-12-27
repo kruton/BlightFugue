@@ -274,3 +274,76 @@ mud.add_output_listener(function(line)
     end
     return line
 end)
+
+local function normal_mode()
+    local text,pos = prompt.get(),prompt.get_cursor_pos()
+    local function handle(key)
+        local n = utf8.len(text)
+        if key=="h" then pos=math.max(1,pos-1)
+        elseif key=="l" then pos=math.min(n+1,pos+1)
+        elseif key=="0" then pos=1
+        elseif key=="$" then pos=n+1
+        elseif key=="x" and pos<=n then
+            text=text:sub(1,utf8.offset(text,pos)-1)..text:sub(utf8.offset(text,pos+1))
+        elseif key=="esc" then return nil
+        elseif key=="i" or key=="a" or key=="enter" then
+            prompt.set(text)
+            prompt.set_cursor_pos(math.min(n+1,pos+(key=="a" and 1 or 0)))
+            return nil
+        end
+        return "[N] "..text,pos+4
+    end
+    blight.capture_input(handle,handle(""))
+end
+
+local actions = {recall=ui.recall,activity=ui.activity,stash=ui.push_input,
+    restore=ui.pop_input,history=history.search,normal=normal_mode,
+    previous=history.previous_command,next=history.next_command}
+for _,action in ipairs({"step_left","step_right","step_to_start","step_to_end",
+    "step_word_left","step_word_right","delete_word_left","delete_word_right",
+    "delete_to_end","delete_from_start","scroll_top","scroll_bottom"}) do
+    actions[action]=function() blight.ui(action) end
+end
+local presets = {
+    bash={home="step_to_start",["end"]="step_to_end",["ctrl-w"]="delete_word_left"},
+    emacs={home="scroll_top",["end"]="scroll_bottom",["ctrl-w"]="delete_word_left",
+        ["ctrl-p"]="previous",["ctrl-n"]="next",["alt-d"]="delete_word_right"},
+    vim={esc="normal"}
+}
+local originals = {}
+function ui.keymap(name)
+    if name~="default" and not presets[name] then return print("Use default, bash, emacs or vim") end
+    for key,previous in pairs(originals) do
+        if previous then blight.bind(key,previous,{scope="global"})
+        else blight.unbind(key,{scope="global"}) end
+    end
+    originals={}
+    for key,action in pairs(presets[name] or {}) do
+        originals[key]=(_scope.keys[key] or {})[false] or false
+        blight.bind(key,actions[action],{scope="global"})
+    end
+end
+command("keymap",ui.keymap)
+command("keys",function(arg)
+    local choices,keys = {},{}
+    for key in pairs(_scope.keys) do keys[#keys+1]=key end
+    for name in pairs(actions) do choices[#choices+1]=name end
+    table.sort(keys)
+    table.sort(choices)
+    local form=ui.window({title="Global key bindings",children={
+        ui.input({id="key",label="Key",value=arg}),
+        ui.choice({id="action",label="Action",items=choices}),
+        ui.button({id="bind",label="Bind"}),
+        ui.listbox({id="keys",label="Bound",items=keys})
+    }})
+    form:on_click("keys",function()
+        form:set("key",form:get("keys")); form:focus("action")
+    end)
+    form:on_click("bind",function()
+        local key=form:get("key")
+        if key=="" then return end
+        blight.bind(key,actions[form:get("action")],{scope="global"})
+        form:close()
+    end)
+    form:show()
+end)

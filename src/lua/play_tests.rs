@@ -168,3 +168,18 @@ fn play_watches() {
         .iter()
         .any(|l| l.clean_line().contains("[Watch b]")));
 }
+
+#[test]
+fn play_keymaps() {
+    let (session, _events) = session();
+    session.world_manager.lock().unwrap().active_world = "a".into();
+    let script = session.lua_script.lock().unwrap();
+    eval(
+        &script,
+        Some("a"),
+        r#"local original=_scope.keys.home[false]
+ui.keymap("bash"); assert(_scope.keys.home[false]~=original)
+ui.keymap("vim"); assert(_scope.keys.home[false]==original and _scope.keys.esc[false])
+ui.keymap("default"); assert(not _scope.keys.esc)"#,
+    );
+}
