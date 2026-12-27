@@ -34,7 +34,7 @@ mod tests {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 enum Node {
     Leaf(u64, String),
     Pair {
@@ -74,11 +74,15 @@ pub struct Divider {
     pub path: Vec<usize>,
     pub vertical: bool,
 }
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Layout {
     root: Node,
     next: u64,
+    #[serde(skip)]
     pub area: Rect,
+    #[serde(skip)]
     pub views: Vec<View>,
+    #[serde(skip)]
     pub drag: Option<Divider>,
 }
 impl Default for Layout {
@@ -217,6 +221,20 @@ impl Node {
     }
 }
 impl Layout {
+    pub fn valid(&self, names: &std::collections::HashSet<String>, active: &str) -> bool {
+        fn visit(node: &Node, names: &mut std::collections::HashSet<String>, next: u64) -> bool {
+            match node {
+                Node::Leaf(id, name) => *id < next && names.remove(name),
+                Node::Pair {
+                    percent, children, ..
+                } => (1..100).contains(percent) && children.iter().all(|c| visit(c, names, next)),
+            }
+        }
+        self.next < u64::MAX
+            && self.root.contains(active)
+            && visit(&self.root, &mut names.clone(), self.next)
+    }
+
     pub fn geometry(&self, area: Rect, active: &str) -> (Vec<View>, Vec<Divider>) {
         let (mut views, mut bars) = (vec![], vec![]);
         let (w, h) = self.root.min();

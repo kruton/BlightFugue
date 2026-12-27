@@ -347,3 +347,5 @@ command("keys",function(arg)
     end)
     form:show()
 end)
+
+command("session",blight.session)

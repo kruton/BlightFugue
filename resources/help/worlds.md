@@ -57,7 +57,7 @@ A text selection stays inside the pane where the drag started.
 Each pane needs at least 20 columns and 5 rows. If the terminal shrinks
 too far, only the focused world appears until there is room again.
 Reader and split modes also use one display. Switch back to widget mode
-to restore the layout. Layouts last for the current session.
+to restore the layout. Layouts persist only when explicitly saved with `/session save`.
 
 ## Which world does Lua use?
 
@@ -111,3 +111,18 @@ servers.set_options("example", {
 `reconnect` is opt-in, with delays of 1, 2, 4 seconds up to 60 seconds. Manual disconnects, script failures, and fatal TLS/configuration errors stop retries. Retrying never changes the selected buffer. Notifications can be `visual` (default), `first-activity` (a console notice), or `speech` (background speech). Explicit speech and sound calls remain available; their physical device is shared.
 
 World settings can override `echo_input`, `last_command`, `save_history`, `smart_history`, `command_search`, `logging_enabled`, `log_timestamps`, and `keepalive_enabled`. Other settings describe the terminal or device and remain global. Up and Down recall commands from the current world. Use Ctrl-R to search and Tab to toggle World or Global results (see `/help history`). `history.previous_global_command()` and `history.next_global_command()` navigate the explicit global history.
+
+## Session snapshots
+
+Use `/session save` to write one local snapshot. This stores connection
+addresses, the pane layout, focus, unmasked world drafts and up to 200
+recent output lines per world in plain text in the data directory's
+`session.json`. Exclude private drafts and output before saving.
+The console, dialog contents, tabs and running jobs are not saved.
+
+Run `/session restore` from a fresh console to reopen those buffers.
+Previously online worlds reconnect. Saved servers use their current
+definitions. Direct connections reuse their stored address and TLS
+settings. Nothing is submitted from a restored draft. Put
+`blight.session("restore")` in startup Lua for automatic restoration.
+Use `/session clear` to delete the snapshot.

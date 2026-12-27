@@ -348,6 +348,13 @@ impl UserData for Blight {
                 .send(Event::Recall(world, id))
                 .map_err(mlua::Error::external)
         });
+        methods.add_function("session", |ctx, op: String| {
+            let backend: super::backend::Backend = ctx.named_registry_value(BACKEND)?;
+            backend
+                .writer
+                .send(Event::Snapshot(op))
+                .map_err(mlua::Error::external)
+        });
         methods.add_function("copy_text", |ctx, text: String| {
             let backend: super::backend::Backend = ctx.named_registry_value(BACKEND)?;
             backend

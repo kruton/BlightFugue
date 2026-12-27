@@ -1,3 +1,4 @@
+mod snapshot;
 use crate::io::FSEvent;
 use crate::lua::ConnectionInfo;
 use crate::net::spawn_connect_thread;
@@ -116,6 +117,7 @@ pub enum Event {
     ScrollBottom,
     Recall(String, u64),
     CopyText(String),
+    Snapshot(String),
     Pane(String, String),
     MouseSelection(crossterm::event::MouseEvent),
     ScrollDown,
