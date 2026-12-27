@@ -168,6 +168,9 @@ impl UserInterface for UiWrapper {
         self.screen.scroll_lock(lock)
     }
 
+    fn line_index(&self, _id: u64) -> Option<usize> {
+        self.screen.line_index(_id)
+    }
     fn scroll_to(&mut self, row: usize) -> Result<()> {
         self.screen.scroll_to(row)
     }

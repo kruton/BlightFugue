@@ -313,6 +313,49 @@ impl UserData for Blight {
             Ok(())
         });
         methods.add_function(
+            "recent_output",
+            |ctx, (all, limit): (Option<bool>, Option<usize>)| {
+                let backend: super::backend::Backend = ctx.named_registry_value(BACKEND)?;
+                let result = ctx.create_table()?;
+                let current = backend.writer.current();
+                if let Some(manager) = backend.writer.world_manager.as_ref() {
+                    let wm = manager.lock().unwrap();
+                    let mut entries = vec![];
+                    let limit = limit.unwrap_or(2000).min(10000);
+                    for (name, w) in &wm.worlds {
+                        if all.unwrap_or(false) || Some(name) == current.as_ref() {
+                            entries
+                                .extend(w.recent.iter().rev().take(limit).map(|line| (name, line)));
+                        }
+                    }
+                    entries.sort_unstable_by_key(|(_, line)| std::cmp::Reverse(line.id));
+                    for (name, line) in entries.into_iter().take(limit) {
+                        let row = ctx.create_table()?;
+                        row.set("world", name.as_str())?;
+                        row.set("id", line.id)?;
+                        row.set("text", line.text.as_str())?;
+                        row.set("time", line.time)?;
+                        result.push(row)?;
+                    }
+                }
+                Ok(result)
+            },
+        );
+        methods.add_function("jump_output", |ctx, (world, id): (String, u64)| {
+            let backend: super::backend::Backend = ctx.named_registry_value(BACKEND)?;
+            backend
+                .writer
+                .send(Event::Recall(world, id))
+                .map_err(mlua::Error::external)
+        });
+        methods.add_function("copy_text", |ctx, text: String| {
+            let backend: super::backend::Backend = ctx.named_registry_value(BACKEND)?;
+            backend
+                .writer
+                .send(Event::CopyText(text))
+                .map_err(mlua::Error::external)
+        });
+        methods.add_function(
             "_dialog",
             |ctx, (owner, view): (String, Option<crate::ui::widget::Picker>)| {
                 let backend: super::backend::Backend = ctx.named_registry_value(BACKEND)?;

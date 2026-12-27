@@ -371,6 +371,9 @@ impl UserInterface for ReaderScreen {
         self.scroll_data.lock(lock)
     }
 
+    fn line_index(&self, _id: u64) -> Option<usize> {
+        self.transcript.iter().position(|l| l.id == _id)
+    }
     fn scroll_to(&mut self, row: usize) -> Result<()> {
         self.scroll_data.clamp(&self.transcript);
         if self.transcript.len() > self.output_line as usize {

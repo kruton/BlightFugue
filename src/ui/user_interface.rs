@@ -49,6 +49,9 @@ pub trait UserInterface {
     fn clear_output_area(&mut self) -> Result<()>;
     fn scroll_down(&mut self) -> Result<()>;
     fn scroll_lock(&mut self, lock: bool) -> Result<()>;
+    fn line_index(&self, _id: u64) -> Option<usize> {
+        None
+    }
     fn scroll_to(&mut self, row: usize) -> Result<()>;
     fn scroll_top(&mut self) -> Result<()>;
     fn scroll_up(&mut self) -> Result<()>;

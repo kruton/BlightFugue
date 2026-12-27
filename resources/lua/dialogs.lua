@@ -310,3 +310,26 @@ function ui._dialog_key(key,data)
 end
 
 function ui._clear_dialogs(world) stacks[world] = nil end
+
+-- A world-owned list can also be opened by an alias or a timer.
+function ui._show_picker(handle, _, _, view)
+    local owner = current()
+    local stack = stacks[owner] or {}
+    stacks[owner] = stack
+    local page = {}
+    function page:refresh() blight._dialog(owner, view) end
+    function page:_key(key,data)
+        local _, _, next_view = handle(key == "ctrl-g" and "esc" or key, data)
+        if next_view then
+            view = next_view
+            if top(owner) == page then self:refresh() end
+        else
+            for i, item in ipairs(stack) do
+                if item == page then table.remove(stack,i); break end
+            end
+            if top(owner) then top(owner):refresh() else blight._dialog(owner,nil) end
+        end
+    end
+    stack[#stack+1] = page
+    page:refresh()
+end

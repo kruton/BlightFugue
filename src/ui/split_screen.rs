@@ -390,6 +390,9 @@ impl UserInterface for SplitScreen {
         self.scroll_data.lock(lock)
     }
 
+    fn line_index(&self, _id: u64) -> Option<usize> {
+        self.history.iter().position(|l| l.id == _id)
+    }
     fn scroll_to(&mut self, row: usize) -> Result<()> {
         self.scroll_data.clamp(&self.history);
         if self.history.len() > self.scroll_range() as usize {

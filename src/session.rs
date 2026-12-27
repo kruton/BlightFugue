@@ -43,7 +43,14 @@ impl Default for WorldDisplay {
     }
 }
 
+pub struct RecentLine {
+    pub id: u64,
+    pub text: String,
+    pub time: i64,
+}
+
 pub struct World {
+    pub recent: std::collections::VecDeque<RecentLine>,
     pub display: WorldDisplay,
     #[allow(dead_code)]
     pub name: String,
@@ -75,6 +82,22 @@ pub struct World {
 }
 
 impl World {
+    pub fn remember(&mut self, line: &crate::model::Line) {
+        if line.flags.gag || line.flags.skip_log || line.clean_line().trim().is_empty() {
+            return;
+        }
+        if line.flags.screen_clear {
+            self.recent.clear();
+        }
+        if self.recent.len() >= 2000 {
+            self.recent.pop_front();
+        }
+        self.recent.push_back(RecentLine {
+            id: line.id,
+            text: line.clean_line().chars().take(4096).collect(),
+            time: chrono::Local::now().timestamp(),
+        });
+    }
     pub fn new(name: &str, codec: Option<&'static encoding_rs::Encoding>, is_active: bool) -> Self {
         let mut tab_set = TabSet::new();
         if !is_active {
@@ -111,6 +134,7 @@ impl World {
             connecting: false,
             close_requested: false,
             unread_prompt: false,
+            recent: Default::default(),
             dialog: None,
             gauges: Default::default(),
             status: Default::default(),

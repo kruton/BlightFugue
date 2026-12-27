@@ -156,13 +156,22 @@ impl CommandBuffer {
     }
 
     pub(crate) fn display_input(&self) -> (String, usize) {
-        if let Some(p) = self.picker.as_ref().filter(|p| p.controls.is_some()) {
+        if let Some(p) = self.picker.as_ref().filter(|_| self.preview.is_none()) {
             let item = p
                 .selected
                 .and_then(|i| p.items.get(i))
                 .or(p.items.first())
                 .map_or("", String::as_str);
-            let line = format!("[{}] {item}", p.title).replace(char::is_control, " ");
+            let line = format!(
+                "[{}] {}{item}",
+                p.title,
+                if p.query.is_empty() {
+                    String::new()
+                } else {
+                    format!("{} → ", p.query)
+                }
+            )
+            .replace(char::is_control, " ");
             return (line.clone(), line.chars().count());
         }
         if let Some(preview) = &self.preview {
@@ -187,7 +196,7 @@ impl CommandBuffer {
     }
 
     fn preview_key(&mut self, key: &Input, script: &Arc<Mutex<LuaScript>>) -> Option<Event> {
-        let dialog = self.picker.as_ref().is_some_and(|p| p.controls.is_some());
+        let dialog = self.picker.is_some() && self.preview.is_none();
         if !dialog {
             self.preview.as_ref()?;
         }

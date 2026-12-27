@@ -114,6 +114,8 @@ pub enum Event {
     RemoveTimer(u32),
     ResetScript,
     ScrollBottom,
+    Recall(String, u64),
+    CopyText(String),
     Pane(String, String),
     MouseSelection(crossterm::event::MouseEvent),
     ScrollDown,
@@ -217,14 +219,18 @@ impl EventHandler {
         }
         let world_name = line.world.as_deref().unwrap_or(world_name);
         let (is_active_world, tab_set_arc) = {
-            let worlds = self.session.world_manager.lock().unwrap();
+            let mut worlds = self.session.world_manager.lock().unwrap();
             let is_active = world_name.is_empty() || worlds.active_world == world_name;
             let target = if is_active {
                 &worlds.active_world
             } else {
                 world_name
             };
-            let tab_set = worlds.worlds.get(target).map(|w| w.tab_set.clone());
+            let target = target.to_owned();
+            let tab_set = worlds.worlds.get_mut(&target).map(|w| {
+                w.remember(line);
+                w.tab_set.clone()
+            });
             (is_active, tab_set)
         };
 

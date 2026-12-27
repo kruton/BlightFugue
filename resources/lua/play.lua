@@ -1,0 +1,39 @@
+local function command(name, fn)
+    table.insert(ui.commands, "/" .. name)
+    alias.add("^/" .. name .. "(?: +.*)?$", function(m)
+        fn(m[1]:match("^/%S+ *(.*)$"))
+    end)
+end
+
+local function world() return blight.current_world() or "\0console" end
+local function label(name) return name == "\0console" and "console" or name end
+
+function ui.recall(query)
+    local picker = ui.list({modal=true, title="Output recall", scope="World",
+        query=query, help="Tab scope  Ctrl-Y copy"})
+    local entries = {}
+    local function load(all)
+        picker.scope = all and "Global" or "World"
+        local items = {}
+        entries = {}
+        for i,line in ipairs(blight.recent_output(all)) do
+            local text = string.format("%d %s %s  %s",i,os.date("%H:%M",line.time),label(line.world),line.text)
+            items[i],entries[text] = text,line
+        end
+        picker:set_items(items)
+    end
+    load(false)
+    picker:on_key("tab",function() load(picker.scope=="World") end)
+    picker:on_key("ctrl-y",function()
+        local line = entries[picker:current()]
+        if line then blight.copy_text(line.text) end
+    end)
+    picker:on_select(function(item)
+        local line = entries[item]
+        blight.jump_output(line.world,line.id)
+    end)
+    picker:show()
+end
+command("recall",ui.recall)
+blight.bind("alt-r",ui.recall)
+if not tts.is_available() then blight.bind("ctrl-s",ui.recall) end

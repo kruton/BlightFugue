@@ -250,3 +250,13 @@ The optional threshold prints a message when the value first drops below
 it, including an initially low value. Reaching the threshold rearms the
 message. The message also works in split and reader mode. Call `hp:close()`
 to remove the bar. Reloading the world's scripts clears its bars.
+
+## Output recall
+
+Alt-R or `/recall [query]` searches up to 2,000 recent output lines.
+Ctrl-S also opens recall when speech is unavailable. Tab toggles world
+and global scope, Ctrl-Y copies via OSC 52 and Enter jumps to the line
+in the current tab of its world. Gagged and skip-log lines are excluded.
+The in-memory index keeps up to 4,096 characters per line. Lua can use
+`blight.recent_output(all, limit)`, `blight.jump_output(world, id)`
+and `blight.copy_text(text)`.

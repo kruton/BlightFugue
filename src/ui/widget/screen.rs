@@ -379,6 +379,9 @@ impl UserInterface for WidgetScreen {
     fn scroll_lock(&mut self, lock: bool) -> Result<()> {
         self.model.scroll.lock(lock)
     }
+    fn line_index(&self, _id: u64) -> Option<usize> {
+        self.model.history.iter().position(|l| l.id == _id)
+    }
     fn scroll_to(&mut self, row: usize) -> Result<()> {
         let max = self.tail_start();
         self.model.scroll.pos = row.min(max);

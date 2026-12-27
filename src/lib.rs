@@ -725,6 +725,27 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
                     }
                 };
             }
+            Event::Recall(world, id) => {
+                event_handler.switch_to_world(&world, &mut screen)?;
+                if session.active_world_name() == world {
+                    screen.prepare_frame(&session);
+                    if let Some(index) = screen.line_index(id) {
+                        screen.scroll_to(index)?;
+                    } else {
+                        screen.print_info("Line unavailable in the current tab or transcript");
+                    }
+                }
+            }
+            Event::CopyText(text) => {
+                use crossterm::{clipboard::CopyToClipboard, ExecutableCommand};
+                if !rt.headless_mode {
+                    if let Err(e) =
+                        std::io::stdout().execute(CopyToClipboard::to_clipboard_from(text))
+                    {
+                        screen.print_error(&e.to_string());
+                    }
+                }
+            }
             Event::Pane(op, arg) => event_handler.pane(&op, &arg, &mut screen)?,
             Event::MouseSelection(mouse) => {
                 if origin

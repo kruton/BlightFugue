@@ -261,6 +261,7 @@ fn create_lua_state(builder: LuaScriptBuilder, store: Option<Store>, next_timer_
             "status.lua",
             "panes.lua",
             "dialogs.lua",
+            "play.lua",
             "naws.lua",
         );
 
@@ -2154,6 +2155,8 @@ mod multi_world_tests {
     use super::*;
     use crate::session::{Session, SessionBuilder, CONSOLE};
     use std::sync::mpsc::{channel, Receiver};
+
+    include!("play_tests.rs");
 
     fn session() -> (Session, Receiver<Event>) {
         let (writer, reader) = channel();

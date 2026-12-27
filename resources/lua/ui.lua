@@ -97,6 +97,7 @@ function ui.list(opts)
 
     function picker:on_key(name, callback) keys[name] = callback end
     function picker:on_select(callback) selected = callback end
+    function picker:current() return results[index], index end
     function picker:close() closed = true end
 
     local function preview()
@@ -156,7 +157,8 @@ function ui.list(opts)
     function picker:show()
         closed = false
         self:set_items(items)
-        blight.capture_input(handle, preview())
+        if opts.modal then ui._show_picker(handle,preview())
+        else blight.capture_input(handle, preview()) end
     end
     return picker
 end
