@@ -869,6 +869,12 @@ impl LuaScript {
                         }
                     }
                 }
+                if completions.iter().next().is_none() {
+                    let ui: mlua::Table = self.state.globals().get("ui")?;
+                    if let Some(words) = ui.get::<Option<mlua::Function>>("complete_words")? {
+                        completions.add_all(&mut words.call::<Vec<String>>(input)?);
+                    }
+                }
                 Ok(completions)
             })
         })

@@ -37,3 +37,21 @@ end
 command("recall",ui.recall)
 blight.bind("alt-r",ui.recall)
 if not tts.is_available() then blight.bind("ctrl-s",ui.recall) end
+
+function ui.complete_words(input)
+    if input:sub(1,1) == "/" then return {} end
+    local before, word = input:match("^(.-)([%w_\128-\255'-]+)$")
+    if not word or utf8.len(word) < 2 then return {} end
+    local items, seen = {}, {}
+    for _,line in ipairs(blight.recent_output(false,150)) do
+        for candidate in line.text:gmatch("[%w_\128-\255'-]+") do
+            local key = candidate:lower()
+            if not seen[key] and #key > #word and key:sub(1,#word) == word:lower() then
+                seen[key] = true
+                items[#items+1] = before .. candidate
+                if #items == 40 then return items end
+            end
+        end
+    end
+    return items
+end

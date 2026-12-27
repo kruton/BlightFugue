@@ -260,3 +260,9 @@ in the current tab of its world. Gagged and skip-log lines are excluded.
 The in-memory index keeps up to 4,096 characters per line. Lua can use
 `blight.recent_output(all, limit)`, `blight.jump_output(world, id)`
 and `blight.copy_text(text)`.
+
+## Recent word completion
+
+Type at least two letters of the final word and press Tab to complete
+a name or word from the current world's last 150 output lines. Tab cycles
+through alternatives. Custom completion callbacks take priority.
