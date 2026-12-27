@@ -139,3 +139,37 @@ function ui.pop_input()
 end
 blight.bind("ctrl-x",ui.push_input)
 blight.bind("alt-x",ui.pop_input)
+
+function ui.trigger_form(pattern)
+    local form = ui.window({title="New trigger · " .. label(world()),children={
+        ui.input({id="pattern",label="Regex",value=pattern}),
+        ui.choice({id="action",label="Action",items={"Highlight","Gag","Replace","Send"}}),
+        ui.input({id="argument",label="Replacement or reply"}),
+        ui.checkbox({id="once",label="Once only"}),
+        ui.label({id="error",label=""}),
+        ui.button({id="add",label="Create trigger"})
+    }})
+    form:on_click("add",function()
+        local v = form:values()
+        local ok,re = pcall(regex.new,v.pattern)
+        if not ok or not re or v.pattern=="" then
+            form:update("error",{label="Enter a valid regular expression"})
+            return
+        end
+        if v.action=="Send" and (v.argument=="" or not blight.current_world()) then
+            form:update("error",{label="Select a world and enter a literal command"})
+            return
+        end
+        local owner = world()
+        local t = trigger.add(re,{world=owner,gag=v.action=="Gag",count=v.once and 1 or nil},function(_,line)
+            if v.action=="Send" then mud.send_to(owner,v.argument)
+            elseif v.action=="Replace" then line:replace(re:replace(line:line(),v.argument))
+            elseif v.action=="Highlight" then line:replace(re:replace(line:line(),"\27[1;33m$0\27[0m")) end
+        end)
+        form:close()
+        print("Created trigger "..t.id)
+    end)
+    form:show()
+    return form
+end
+command("trigger",ui.trigger_form)

@@ -287,3 +287,10 @@ Return an error string from save to keep the editor open.
 Ctrl-X stashes the current draft and cursor in the current world. Alt-X
 restores the most recent draft. Restoring over another draft swaps the two.
 The stack stays in memory and clears when the world's scripts reload.
+
+## Trigger builder
+
+Use `/trigger [regex]` to highlight, gag, replace or send a literal reply
+when a line matches. Choose Once only for a single match. Replacements
+support regex captures such as `$1`. Triggers last until removed or
+scripts are reloaded. Use `/triggers` to inspect them.

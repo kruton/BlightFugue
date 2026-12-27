@@ -101,3 +101,22 @@ fn play_input_stack() {
         r#"prompt.set("second"); ui.pop_input(); assert(prompt.get()=="draft"); ui.pop_input(); assert(prompt.get()=="second")"#,
     );
 }
+
+#[test]
+fn play_trigger_form() {
+    let (session, _events) = session();
+    session.world_manager.lock().unwrap().active_world = "a".into();
+    let script = session.lua_script.lock().unwrap();
+    eval(
+        &script,
+        Some("a"),
+        r#"local f=ui.trigger_form("ping"); f:set("action","Replace"); f:set("argument","pong"); f:focus("add")"#,
+    );
+    script.dialog_key("enter", None);
+    for (world, expected) in [("b", "ping"), ("a", "pong")] {
+        let mut line = crate::model::Line::from("ping");
+        line.world = Some(world.into());
+        script.on_mud_output(&mut line);
+        assert_eq!(line.clean_line(), expected);
+    }
+}
