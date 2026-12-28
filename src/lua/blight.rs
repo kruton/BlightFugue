@@ -355,6 +355,11 @@ impl UserData for Blight {
                 .send(Event::Snapshot(op))
                 .map_err(mlua::Error::external)
         });
+        methods.add_function("_mcp_token", |_, ()| {
+            let mut bytes = [0; 8];
+            getrandom::fill(&mut bytes).map_err(|e| mlua::Error::runtime(e.to_string()))?;
+            Ok(u64::from_ne_bytes(bytes).to_string())
+        });
         methods.add_function("copy_text", |ctx, text: String| {
             let backend: super::backend::Backend = ctx.named_registry_value(BACKEND)?;
             backend

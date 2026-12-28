@@ -607,6 +607,7 @@ dependencies = [
  "env_logger",
  "flate2",
  "getopts",
+ "getrandom 0.3.3",
  "git2",
  "human-panic",
  "hunspell-rs",

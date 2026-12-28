@@ -1434,6 +1434,18 @@ impl EventHandler {
                 return Ok(());
             }
         }
+        if let Event::MudOutput(world, line) = &event {
+            if line.line().starts_with("#$#")
+                && self
+                    .session
+                    .lua_script
+                    .lock()
+                    .unwrap()
+                    .handle_mcp(world, line.line())
+            {
+                return Ok(());
+            }
+        }
         self.handle_logging(event.clone())?;
         match event {
             Event::MudOutput(ref world_name, mut line) => {

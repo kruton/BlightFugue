@@ -262,6 +262,7 @@ fn create_lua_state(builder: LuaScriptBuilder, store: Option<Store>, next_timer_
             "panes.lua",
             "dialogs.lua",
             "play.lua",
+            "simpleedit.lua",
             "naws.lua",
         );
 
@@ -883,6 +884,17 @@ impl LuaScript {
 
     pub(crate) fn clear_input_handler(&self) {
         self.exec_lua(&mut || self.state.unset_named_registry_value(INPUT_HANDLER));
+    }
+
+    pub(crate) fn handle_mcp(&self, world: &str, line: &str) -> bool {
+        self.with_world(Some(world), || {
+            self.state
+                .globals()
+                .get::<mlua::Table>("ui")?
+                .get::<mlua::Function>("_mcp")?
+                .call::<bool>(line)
+        })
+        .unwrap_or(false)
     }
 
     pub(crate) fn inspect_object(&self, world: &str, reference: &str) {

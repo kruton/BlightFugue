@@ -226,3 +226,50 @@ f:focus("action1")
     script.dialog_key("enter", None);
     eval(&script, None, r##"assert(seen=="#123.test")"##);
 }
+
+#[test]
+fn simpleedit_keeps_auth_and_documents_in_their_world() {
+    let (session, _events) = session();
+    let script = session.lua_script.lock().unwrap();
+    eval(
+        &script,
+        Some("a"),
+        r##"
+sent={}
+mud=setmetatable({},{__index=mud})
+blight=setmetatable({},{__index=blight})
+mud.send_to=function(world,line,opts)
+    assert(world=="a" and opts.gag and opts.skip_log)
+    table.insert(sent,line)
+end
+ui.editor=function(opts) document=opts end
+assert(ui._mcp("#$#mcp version: 2.1 to: 2.1"))
+key=sent[1]:match("authentication%-key: (%d+)")
+function start(k)
+    return ui._mcp('#$#dns-org-mud-moo-simpleedit-content '..k..' reference: "#1.test" name: "Test field" type: moo-code content*: "" _data-tag: foo')
+end
+assert(not start("bad"))
+assert(start(key))
+"##,
+    );
+    eval(
+        &script,
+        Some("b"),
+        r##"assert(not start(key) and not ui._mcp("#$#: foo"))"##,
+    );
+    eval(
+        &script,
+        Some("a"),
+        r##"
+assert(ui._mcp("#$#* foo content:   return 1;"))
+assert(ui._mcp("#$#* foo content: "))
+assert(ui._mcp("#$#: foo"))
+assert(document.text=="  return 1;\n" and document.language=="moo" and #sent==3)
+blight.is_connected=function() return true end
+assert(not document.save("new\nline"))
+assert(sent[4]:find('reference: "#1.test"',1,true) and sent[5]:match("content: new$"))
+assert(ui._mcp("#$#mcp version: 2.1 to: 2.1"))
+assert(document.save("stale"))
+"##,
+    );
+}

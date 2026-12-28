@@ -347,3 +347,13 @@ usual server permissions. Customize them by adding entries to
 
 In widget mode click an underlined #123 reference in output to open the
 inspector in that pane’s world. Drag to copy without activating it.
+
+## MCP SimpleEdit
+
+On a server offering MCP 2.1, Blightmud negotiates SimpleEdit 1.0.
+A server edit request opens a document in its world. Tab to Save and
+press Enter to submit changes, or cancel with Esc. Saving a string
+requires a single line. MOO code receives syntax highlighting.
+
+Nothing is submitted until you save. Reconnecting invalidates outstanding
+edits. Request another copy from the server before saving again.
