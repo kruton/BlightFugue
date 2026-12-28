@@ -335,3 +335,12 @@ to stop a transfer.
 keywords, strings, numbers and references. It sends the lines exactly
 as edited. Include any programming command and terminator your MOO
 expects. Lua editors can request `language="moo"`.
+
+## MOO inspector
+
+`/inspect #123`, `/inspect #123.name` or `/inspect #123:verb` opens an
+object and property inspector. Choose an action to request details in the
+world's output. The defaults assume LambdaCore-style commands and your
+usual server permissions. Customize them by adding entries to
+`ui.object_actions`, for example
+`table.insert(ui.object_actions,{label="Copy",run=function(ref, form) blight.copy_text(ref) form:close() end})`.

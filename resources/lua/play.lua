@@ -389,3 +389,41 @@ command("paste",function(arg)
     else ui.paste(arg) end
 end)
 command("moo",function(text) ui.compose(text,"moo") end)
+
+ui.object_actions = {
+    {label="Show", command="@show %s"},
+    {label="Look", command="look %s"},
+    {label="Properties", command="@display %s."},
+    {label="Verbs", command="@display %s:"},
+    {label="List verb", command="@list %s"}
+}
+
+function ui.inspect(ref)
+    local base,member = ref:match("^(#%-?%d+)(.*)$")
+    local children = {
+        ui.input({id="ref",label="Object",value=base or ref}),
+        ui.input({id="member",label=".property or :verb",value=member or ""}),
+        ui.label({id="message",label=""})
+    }
+    for i,action in ipairs(ui.object_actions) do
+        children[#children+1] = ui.button({id="action"..i,label=action.label})
+    end
+    local form = ui.window({title="MOO inspector",children=children})
+    for i,action in ipairs(ui.object_actions) do
+        form:on_click("action"..i,function()
+            local obj,field = form:get("ref"),form:get("member")
+            if not obj:match("^#%-?%d+$") or (field~="" and not field:match("^[.:][%w_%-]+$")) then
+                return form:update("message",{label="Use #123, #123.name or #123:verb"})
+            end
+            local target = obj..field
+            if action.run then return action.run(target,form) end
+            if not blight.is_connected() then return form:update("message",{label="World is disconnected"}) end
+            local request = action.command:format(target)
+            form:close()
+            mud.send_to(world(),request)
+        end)
+    end
+    form:show()
+    return form
+end
+command("inspect",ui.inspect)

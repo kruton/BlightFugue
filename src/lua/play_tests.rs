@@ -208,3 +208,21 @@ p:focus("send")
         r#"assert(delay==0.25 and #queued==3 and queued[1]=="> ..foo" and queued[2]=="> ")"#,
     );
 }
+
+#[test]
+fn play_inspector() {
+    let (session, _events) = session();
+    session.world_manager.lock().unwrap().active_world = "a".into();
+    let script = session.lua_script.lock().unwrap();
+    eval(
+        &script,
+        Some("a"),
+        r##"
+ui.object_actions={{label="Inspect",run=function(id,form) seen=id; form:close() end}}
+f=ui.inspect("#123.test")
+f:focus("action1")
+"##,
+    );
+    script.dialog_key("enter", None);
+    eval(&script, None, r##"assert(seen=="#123.test")"##);
+}
