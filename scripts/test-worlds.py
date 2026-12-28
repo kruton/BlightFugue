@@ -110,6 +110,17 @@ def exercise(first, second):
     a = f"127.0.0.1:{first.getsockname()[1]}"
     b = f"127.0.0.1:{second.getsockname()[1]}"
     wait_status(" (no world) ")
+    tmux("send-keys", "/help", "Enter")
+    wait_for("Search help")
+    tmux("send-keys", "copy previous output")
+    wait_for("› widgets  ·  Output recall")
+    tmux("send-keys", "Enter")
+    wait_for("Ctrl-Y copies")
+    tmux("send-keys", "End", "/help ? split worlds", "Enter")
+    wait_for("Search help")
+    wait_for("split worlds")
+    tmux("send-keys", "C-g")
+    wait_for("›", input_line=True)
     for world, text in [(a, "previous-one"), (b, "previous-two")]:
         directory = Path(os.environ["BLIGHTMUD_DEBUG_DIR"]) / "data" / "logs" / world.replace(":", "%3A")
         directory.mkdir(parents=True, exist_ok=True)

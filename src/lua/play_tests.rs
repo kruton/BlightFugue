@@ -293,6 +293,34 @@ fn empty_screen_clear_drops_recall_and_completion_for_one_world() {
 }
 
 #[test]
+fn help_picker_searches_body_text_and_opens_the_section() {
+    let (session, reader) = session();
+    session.world_manager.lock().unwrap().active_world = "a".into();
+    let script = session.lua_script.lock().unwrap();
+    eval(&script, Some("a"), "ui.help()");
+    script.dialog_key("paste", Some("copy previous output"));
+    script.dialog_key("enter", None);
+    assert!(reader
+        .try_iter()
+        .filter_map(|e| session.unwrap_event(e))
+        .any(|(e, _)| matches!(e,Event::ShowHelp(key,true) if key=="widgets#Output recall")));
+    assert!(session.world_manager.lock().unwrap().worlds["a"]
+        .dialog
+        .is_none());
+}
+
+#[test]
+fn every_suggested_command_has_a_help_destination() {
+    let (session, _reader) = session();
+    let script = session.lua_script.lock().unwrap();
+    let commands: Vec<String> = script.state.load("return ui.commands").eval().unwrap();
+    let index = crate::ui::HelpIndex::load();
+    for command in commands {
+        assert!(index.has_topic(&command), "{command}");
+    }
+}
+
+#[test]
 fn log_restore_is_scoped_and_bounded() {
     let (session, reader) = session();
     session.world_manager.lock().unwrap().active_world = "a".into();

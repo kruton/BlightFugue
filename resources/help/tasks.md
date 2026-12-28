@@ -179,3 +179,10 @@ Stops running the task for a given number of seconds
 
 ***tasks.Task:idle()***
 Stops running the task until no other tasks run
+
+## World ownership
+
+A task created in a world resumes in that world after a yield or sleep.
+Use `tasks.spawn_global(callback, ...)` for a task that follows the
+foreground. Closing a world or reloading its script cancels its tasks.
+For timed commands with interactive cancellation see `/help jobs`.

@@ -16,7 +16,8 @@ sequences are not supported as key bindings. Replace `\x1b[5;5~` with
 `ctrl-pageup` and `\x1b[6;5~` with `ctrl-pagedown` in existing scripts.
 
 In terminals with bracketed paste, pasting inserts text at the cursor.
-Line breaks and tabs become spaces. Review the command and press Enter to
+By default, line breaks and tabs become spaces. Use `/paste on` for
+multiline review in the current world. Review the command and press Enter to
 submit it. Terminals without bracketed paste can deliver pasted newlines
 as individual Enter keystrokes.
 
@@ -71,8 +72,8 @@ The following options are available for `cmd`:
 - `"step_word_right"`   : Moves cursor right by one word
 - `"delete"`            : Deletes the character before the cursor
 - `"delete_right"`      : Deletes the character after the cursor
-- `"delete_word_left"`  : Deletes the word after the cursor
-- `"delete_word_right"` : Deletes the word before the cursor
+- `"delete_word_left"`  : Deletes the word before the cursor
+- `"delete_word_right"` : Deletes the word after the cursor
 - `"delete_to_end"`     : Deletes from the cursor to the end of the line
 - `"delete_from_start"` : Deletes from the start of the input line to the cursor
 - `"scroll_up"`         : Scroll output view up
@@ -81,63 +82,26 @@ The following options are available for `cmd`:
 - `"scroll_bottom"`     : Scroll the output view to the bottom
 - `"complete"`          : Perform *tab-completion* on the current word
 
-What follows is the default configuration that blightmud starts with. You can
-override this as you please using `blight.unbind` and `blight.bind`
+## Default keys
 
-```lua
-local function bind(cmd, event)
-    blight.bind(cmd, function()
-        blight.ui(event)
-    end)
-end
+- Alt-Left and Alt-Right cycle worlds. Alt-W visits unread activity.
+  Alt-A opens the activity list. Alt-Up and Alt-Down cycle visible panes.
+- Ctrl-R searches commands. Alt-R searches output. Ctrl-S stops speech
+  when speech support is available and opens recall otherwise.
+- Up or Ctrl-P goes back in history. Down or Ctrl-N goes forward.
+  In an open suggestion popup, Up and Down move the selection.
+- Ctrl-A and Ctrl-E go to the start and end of input. Ctrl-B and Ctrl-F
+  move one character. Alt-B and Alt-F or Ctrl-Left and Ctrl-Right move by word.
+- Ctrl-H and Ctrl-D delete left and right. Alt-Backspace and Alt-D
+  delete a word. Ctrl-U and Ctrl-K delete to the start and end.
+- Ctrl-X stashes the draft. Alt-X restores it. Alt-E edits a multiline copy.
+- Home and End jump to the top and bottom of scrollback. PageUp and
+  PageDown scroll. Ctrl-Up and Ctrl-Down repeat an output search.
+  Ctrl-PageUp and Ctrl-PageDown locate earlier and later input.
+- Tab completes a command or recent word. Ctrl-T toggles tags,
+  Ctrl-L redraws the screen and Ctrl-C requests quit outside dialogs.
 
-bind("alt-b", "step_word_left")
-bind("ctrl-left", "step_word_left") -- Ctrl + left
-bind("alt-f", "step_word_right")
-bind("ctrl-right", "step_word_right") -- Ctrl + right
-bind("alt-backspace", "delete_word_left")
-bind("alt-d", "delete_word_right")
-bind("ctrl-a", "step_to_start")
-bind("ctrl-b", "step_left")
-bind("ctrl-e", "step_to_end")
-bind("ctrl-f", "step_right")
-bind("ctrl-d", "delete_right")
-bind("ctrl-h", "delete")
-bind("ctrl-k", "delete_to_end")
-bind("ctrl-u", "delete_from_start")
-
--- World navigation
-blight.bind("alt-left", blight.previous_world)
-blight.bind("alt-right", blight.next_world)
-blight.bind("alt-w", blight.next_activity)
-
--- Scrolling
-bind("home", "scroll_top")
-bind("end", "scroll_bottom")
-bind("pageup", "scroll_up")
-bind("pagedown", "scroll_down")
-
--- ctrl + up/down
-blight.bind("ctrl-up", search.find_up)
-blight.bind("ctrl-down", search.find_down)
-
--- ctrl + pgup/pgdn
-blight.bind("ctrl-pageup", search.find_last_input)
-blight.bind("ctrl-pagedown", search.find_next_input)
-blight.bind("ctrl-s", function()
-    tts:stop()
-end)
-
--- History navigation
-blight.bind("ctrl-r", history.search)
-blight.bind("up", history.previous_command)
-blight.bind("down", history.next_command)
-blight.bind("ctrl-p", history.previous_command)
-blight.bind("ctrl-n", history.next_command)
-
--- Toggle tag rendering
-blight.bind("ctrl-t", function()
-    print("Toggling tags")
-    blight.show_tags(not blight.show_tags())
-end)
-```
+Use `/keys` to assign an action and `/keymap` to select a preset.
+See `/help keys` for the available layouts. In Lua, use
+`blight.bind("f2", ui.activity, {scope="global"})` for all worlds or
+`{world="home"}` for one. Local bindings take priority.

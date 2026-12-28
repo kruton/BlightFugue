@@ -8,8 +8,17 @@ use log::debug;
 use pulldown_cmark_blightmud::pulldown_cmark::{Options, Parser};
 use pulldown_cmark_blightmud::terminal::{TerminalProgram, TerminalSize};
 use pulldown_cmark_blightmud::{ResourceUrlHandler, Settings as MDSettings, Theme};
-use std::fmt::Write;
+mod index;
+pub(crate) use index::HelpIndex;
 use syntect::parsing::SyntaxSet;
+
+fn contents(source: &'static str) -> Cow<'static, str> {
+    if cfg!(debug_assertions) {
+        Cow::Owned(fs::read_to_string(source).unwrap_or_default())
+    } else {
+        Cow::Borrowed(source)
+    }
+}
 
 pub struct HelpHandler {
     writer: Sender<Event>,
@@ -46,19 +55,6 @@ impl HelpHandler {
             ))?;
         }
         Ok(())
-    }
-
-    fn read_from_file(&'_ self, file: &str) -> Cow<'_, str> {
-        Cow::from(fs::read_to_string(file).unwrap_or_else(|_| panic!("Can't find {file}")))
-    }
-
-    /// Load helpfiles from disk in debug mode, from memory otherwise.
-    fn file_content(&'_ self, file: &str) -> Cow<'_, str> {
-        if cfg!(debug_assertions) {
-            self.read_from_file(self.files[file])
-        } else {
-            Cow::from(self.files[file])
-        }
     }
 
     fn get_plugin_helpfile_path(&self, file: &str) -> PathBuf {
@@ -98,52 +94,53 @@ impl HelpHandler {
     }
 
     fn parse_helpfile(&self, file: &str) -> Option<Line> {
-        let plugin_help_path = self.get_plugin_helpfile_path(file);
-        if plugin_help_path.exists() {
-            if let Some(path) = plugin_help_path.to_str() {
-                let content = self.read_from_file(path);
-                self.parse_markdown(&content)
-            } else {
-                None
-            }
-        } else if self.files.contains_key(file) {
-            let data_dir = crate::DATA_DIR.clone();
-            let log_path = data_dir.join("logs");
-            let datadir = data_dir.to_str().unwrap_or("$USER_DATA_DIR");
-            let logdir = log_path.to_str().unwrap_or("$USER_DATA_DIR/logs");
-            let config_path = crate::CONFIG_DIR.to_path_buf();
-            let config_dir = config_path.to_str().unwrap_or("$USER_CONFIG_DIR");
-
-            let file_content = self
-                .file_content(file)
-                .replace("$VERSION", VERSION)
-                .replace("$LOGDIR", logdir)
-                .replace("$DATADIR", datadir)
-                .replace("$CONFIGDIR", config_dir);
-
-            self.parse_markdown(&file_content)
+        let topic = file.split('#').next().unwrap();
+        let plugin = if !topic.contains(['/', '\\']) && !matches!(topic, "" | "." | "..") {
+            fs::read_to_string(self.get_plugin_helpfile_path(topic)).ok()
         } else {
             None
-        }
+        };
+        let target = if plugin.is_some() {
+            file
+        } else {
+            index::resolve(file)
+        };
+        let (topic, heading) = target.split_once('#').unwrap_or((target, ""));
+        let text = match plugin {
+            Some(text) => Cow::Owned(text),
+            None => contents(self.files.get(topic)?),
+        };
+        let text = if heading.is_empty() {
+            &text[..]
+        } else {
+            index::section(&text, heading)?
+        };
+        let data_dir = crate::DATA_DIR.clone();
+        let log_path = data_dir.join("logs");
+        let datadir = data_dir.to_str().unwrap_or("$USER_DATA_DIR");
+        let logdir = log_path.to_str().unwrap_or("$USER_DATA_DIR/logs");
+        let config_path = crate::CONFIG_DIR.to_path_buf();
+        let config_dir = config_path.to_str().unwrap_or("$USER_CONFIG_DIR");
+
+        let file_content = text
+            .replace("$VERSION", VERSION)
+            .replace("$LOGDIR", logdir)
+            .replace("$DATADIR", datadir)
+            .replace("$CONFIGDIR", config_dir);
+
+        self.parse_markdown(&file_content)
     }
 
     pub fn search_helpfiles(&self, pattern: &str) -> Option<Line> {
-        let mut matches = vec![];
-        for key in self.files.keys() {
-            let content = self.file_content(key);
-            if content.contains(pattern) {
-                matches.push(key);
-            }
+        let index = HelpIndex::load();
+        let matches = index.search(pattern);
+        if matches.is_empty() {
+            return None;
         }
-        if !matches.is_empty() {
-            let mut output = "No such help file exists.\nThe following help files contain a match for your search:".to_string();
-            for key in matches {
-                write!(output, "\n- {key}").unwrap();
-            }
-            Some(Line::from(output))
-        } else {
-            None
-        }
+        Some(Line::from(format!(
+            "Matching help topics\n/help {}",
+            matches.join("\n/help ")
+        )))
     }
 }
 

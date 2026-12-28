@@ -1,6 +1,13 @@
 # Servers
 
-This module allows you to persist frequently used servers in Blightmud.
+Save a named connection with `/addworld home example.org 4000 tls`.
+Use `/world home` to connect. Add `-b` before the name to connect
+in the background. See `/help worlds` for direct connections and TLS.
+
+- `/add_server name host port [tls [verify]]` also accepts `/addworld`.
+- `/listworlds`, `/list_servers` and `/ls` show saved servers in name order.
+- `/unworld home` or `/remove_server home` removes the saved definition.
+- `/listsockets` shows open buffers, including disconnected ones.
 
 ##
 

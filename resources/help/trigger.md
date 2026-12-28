@@ -1,5 +1,11 @@
 # Triggers
 
+Use `/trigger [regex]` to build a trigger interactively. See
+`/help trigger_builder` for the actions, `/triggers` to list rules and
+`/test sample text` to simulate a received line. A Send action can
+still send a real command during a test. Use `/help watch` for global
+highlights and notifications from other worlds.
+
 Triggers are used to automatically execute Lua code when certain data is
 received from the MUD
 

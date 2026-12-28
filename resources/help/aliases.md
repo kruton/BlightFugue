@@ -4,7 +4,11 @@ Aliases allow you to trigger a callback function when a certain command is typed
 
 ## Creating an Alias
 
-***alias.add(regex, callback) -> id***
+Use `/aliases` to list aliases. The optional third argument selects
+`{scope="global"}` or `{world="home"}`. An alias created by a world
+script defaults to that world. See `/help context`.
+
+***alias.add(regex, callback[, options]) -> Alias***
 Creates an alias which when triggered runs the provided callback function.
 
 - `regex`    A string pattern or a Regex object (see `/help regex`) to match as

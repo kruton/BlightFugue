@@ -13,4 +13,5 @@ See `/help changes` to see what has changed in the latest major release.
 ## Getting started?
 
 - Type `/connect <host> <port>` to connect to a mud
-- Type `/help` for more options
+- Type `/help` to search the manual or `/help help` to read the index
+- Try `/help worlds` to connect to several servers and `/help changes` for migration notes

@@ -19,6 +19,7 @@ mod ansi;
 mod command;
 mod headless_screen;
 mod help_handler;
+pub(crate) use help_handler::HelpIndex;
 pub(crate) mod history;
 mod input;
 mod reader_screen;

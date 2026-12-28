@@ -1,104 +1,68 @@
 # Help
 
-- `/help <topic>`               : Get more information on a topic
-- `/help <word>`                : Search all topics for `<word>`
+Type `/help` in widget mode to browse topics. Type words or a command
+to search the full text, including installed plugin READMEs. For example,
+try `resize pane` or `/vsplit`. Search runs locally. It ranks
+exact names, matching words and related sections using word embeddings
+built from the help text. No download or network connection is needed.
 
-Available topics:
+- Use Up, Down, PageUp and PageDown to select a result. Enter opens
+  the topic or matching section in the console. Click to open a result.
+- Ctrl-U clears the search. Esc or Ctrl-G dismisses the window.
+- `/help ? split worlds` starts a search with a query already entered.
+- `/help recall` or `/help /recall` opens that command directly.
+  `/help widgets#Output recall` opens a section by heading.
+- Reader and split modes show text. Use `/help help` for this index
+  in any mode. Unknown topics produce ranked suggestions. Direct help
+  goes to `/console`, keeping the current world connected.
 
-- aliases
-- audio
-- bindings
-- blight
-- changes
-- colors
-- command_line
-- config_scripts
-- core
-- fs
-- gmcp
-- help
-- history
-- json
-- line
-- logging
-- log
-- msdp
-- mssp
-- mud
-- no_tts
-- plugin_developer
-- plugin
-- prompt_mask
-- prompt
-- regex
-- scripte_example
-- scripting
-- script
-- scrolling
-- search
-- servers
-- settings
-- socket
-- spellcheck
-- status
-- storage
-- tabs
-- tags
-- tasks
-- timers
-- top_area
-- trigger
-- tts
-- ttype
-- welcome
-- widgets
-- worlds
+## First connection
 
-Helpfiles can also be viewed [online](https://github.com/Blightmud/Blightmud/tree/master/resources/help)
+```
+/addworld home example.org 4000
+/world home
+/world -b away.example.org 5000
+/listsockets
+/fg home
+```
 
-## Basic commands
+Use your own addresses. Try `/send -whome look` to send to home from
+another world. Alt-Left and Alt-Right switch buffers. Alt-W jumps to
+unread activity. Each world keeps its own draft and cursor.
+Use `/dc` to disconnect, `/rc` to reconnect, and `/quit` or `/q` to exit.
 
-- `/world [-b|-f] <name>` connects or selects a world
-- `/fg <name>` selects an open buffer
-- `/bg` or `/console` displays the client console
-- `/listsockets` lists open buffers and `/listworlds` lists saved definitions
-- `/send -w<name> <text>` sends to a specific world
-- Alt-W jumps to unread activity or the previous buffer
-- `/help worlds` explains connections, switching and Lua context
-- Alt-Left / Alt-Right : Previous/next buffer in opening order
+## Find a feature
 
+Run `/help` followed by any name below.
 
-- `/connect <host> <port> [<tls> <verify>]`           : Connect to a given mud server
-- `/connect <name>`                                   : Connect to a saved server
-- `/add_server <name> <host> <port> [<tls> <verify>]` : Add a saved server
-- `/remove_server <name>`                             : Remove a saved server
-- `/list_servers, /ls`                                : List all saved servers
-- `/load <path/to/luafile>`                           : Load a script file
-- `/lua <code>`                                       : Execute Lua code
-- `/disconnect`, `/dc`                                : Disconnect from server
-- `/reconnect`, `/rc`                                 : Reconnect to last/current server
-- `/quit`, `/q`                                       : Exit program
-- `/help`                                             : Help information
+- **worlds**, **servers**, **activity**, **panes**, **session** cover
+  connections, unread messages, splits and restoring a layout.
+- **history** searches commands with Ctrl-R. **recall** searches
+  received text with Alt-R. **search** locates a regex in scrollback.
+- **restore_output** prepends a previous session log on connection.
+- **completion**, **words**, **stack**, **edit** and **paste** cover
+  slash suggestions, player names, drafts and multiline input.
+- **bindings**, **keys** and **keymap** cover shortcuts and presets.
+- **widgets**, **reader**, **accessibility**, **mouse**, **status**,
+  **tabs**, **tags**, **scrolling** and **top_area** cover the display.
+- **trigger_builder**, **watch** and **jobs** cover interactive rules,
+  background notifications and queued commands.
+- **moo**, **inspect** and **simpleedit** cover code editing,
+  clickable object references and server-requested edits.
+- **settings**, **command_line**, **logging**, **audio**, **tts**,
+  **spellcheck**, **changes** and **welcome** cover setup and upgrades.
 
-## Additional macros
+## Scripting reference
 
-- `/test <line>`    : Send a line of text as if it was received from the mud (good for testing triggers)
-- `/aliases`        : List all aliases and their status
-- `/triggers`       : List all triggers and their status
+Use `/lua print(blight.current_world())` to try Lua interactively.
+Use `/load path/to/script.lua` to load a file into the current scope.
 
-## Default keybindings
-
-- `PgUp`/`PgDn`      : Scroll output view
-- `End`              : Go to bottom of output view
-- `Up`/`Ctrl-P`      : Previous command
-- `Down`/`Ctrl-N`    : Next command
-- `Ctrl-A`           : Jump to beginning of input
-- `Ctrl-E`           : Jump to end of input
-- `Alt-B`            : Step back one word
-- `Alt-F`            : Step forward one word
-- `Ctrl-K`           : Delete the remainder of the input line from cursor
-- `Ctrl-U`           : Delete from start of input line to cursor
-- `Ctrl-L`           : Redraw screen (good when muds mess stuff up)
-- `Ctrl-C`           : Quit program
-
-To change keybindings see `/help scripting` and `/help bindings`
+- Getting started — **scripting**, **config_scripts**, **script_example**,
+  **context**, **plugin**, **plugin_developer**.
+- Commands and events — **alias**, **trigger**, **line**, **regex**,
+  **timers**, **tasks**, **script**, **log**.
+- Interface — **blight**, **dialogs**, **lists**, **progress**, **colors**,
+  **prompt**, **prompt_mask**.
+- Connections — **mud**, **socket**, **core**, **gmcp**, **msdp**,
+  **mssp**, **ttype**.
+- Data — **storage**, **fs**, **json**.

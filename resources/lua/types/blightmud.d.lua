@@ -478,6 +478,9 @@ function BlightLib.quit() end
 ---@param lock_scroll boolean
 function BlightLib.show_help(name, lock_scroll) end
 
+---@return fun(query: string): string[]
+function BlightLib.help_search() end
+
 ---Searches backwards in the output buffer using a Regex.
 ---@param re Regex
 function BlightLib.find_backward(re) end
@@ -1134,6 +1137,7 @@ search = {}
 ---@field selected integer 1-based filtered index or zero for no match
 
 ---@class ListOptions
+---@field search? fun(query: string): string[]
 ---@field modal? boolean Allow showing the list from a command or callback.
 ---@field title? string
 ---@field scope? string
@@ -1336,6 +1340,7 @@ function StatusLib.describe() end
 ---@field tree fun(opts: DialogControl): DialogControl
 ---@field image fun(opts: DialogControl): DialogControl
 ---@field datum fun(opts: DialogControl): DialogControl
+---@field help fun(query?: string)
 ---@field recall fun(query?: string)
 ---@field activity fun(query?: string)
 ---@field complete_words fun(input: string): string[]

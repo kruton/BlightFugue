@@ -85,7 +85,20 @@ Returns blightmuds data directory path on the current system
 ##
 
 ***blight.show_help(subject, lock_scroll)***
-Render a helpfile
+Render a topic in the console. Use `"help"` for the index or a name
+such as `"widgets#Output recall"` for a specific section. In widget
+mode an empty name opens the browser. `ui.help(query)` opens the
+search modal directly.
+
+`blight.help_search()` builds a local index and returns a function.
+Pass a query to that function to get ranked topic and section names.
+An empty query lists topics in alphabetical order.
+
+```lua
+local search = blight.help_search()
+local hits = search("resize panes")
+if hits[1] then blight.show_help(hits[1], true) end
+```
 
 - `subject`     The name of the helpfile to show
 - `lock_scroll` Lock scroll to top of the helpfile

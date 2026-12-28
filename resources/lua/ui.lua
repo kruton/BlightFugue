@@ -91,7 +91,7 @@ function ui.list(opts)
 
     function picker:set_items(next_items)
         items = next_items
-        results = matches(items, self.query, opts.newest_first)
+        results = opts.search and opts.search(self.query) or matches(items, self.query, opts.newest_first)
         index = 1
     end
 
@@ -163,6 +163,28 @@ function ui.list(opts)
         else blight.capture_input(handle, preview()) end
     end
     return picker
+end
+
+function ui.help(query)
+    local search = blight.help_search()
+    local targets = {}
+    local picker = ui.list({
+        title="Search help", query=query, modal=true, help="Ctrl-U clear",
+        search=function(text)
+            local items = {}
+            targets = {}
+            for i,key in ipairs(search(text)) do
+                local label = key:gsub("#", "  ·  ", 1)
+                items[i],targets[label] = label,key
+            end
+            return items
+        end
+    })
+    picker:on_select(function(label)
+        blight.show_console()
+        blight.show_help(targets[label], true)
+    end)
+    picker:show()
 end
 
 function ui.progress(opts)

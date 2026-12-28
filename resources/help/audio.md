@@ -1,5 +1,9 @@
 # Audio
 
+Audio is optional. The default build works without ALSA development
+libraries. To enable playback, install the audio build dependencies
+for your platform and run `cargo build --features audio`.
+
 This module allows you to play audio through Blightmud. Useful for playing some
 tunes or adding audio support to a mud.
 

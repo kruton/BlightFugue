@@ -365,14 +365,8 @@ alias.add("^(?:/remove_server|/unworld)(?:\\s.*)?$", function(m)
     end
 end)
 alias.add("^(?:/quit|/q)$", blight.quit)
-alias.add("^/help.*$", function(m)
-    local args = get_args(m[1])
-    if #args > 1 then
-        local name = args[2]
-        blight.show_help(name, true)
-    else
-        blight.show_help("help", true)
-    end
+alias.add("^/help(?: +.*)?$", function(m)
+    blight.show_help(m[1]:match("^/help *(.-) *$"), true)
 end)
 
 -- Search

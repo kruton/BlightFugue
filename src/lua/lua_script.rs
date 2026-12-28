@@ -897,6 +897,16 @@ impl LuaScript {
         .unwrap_or(false)
     }
 
+    pub(crate) fn browse_help(&self, query: &str) -> LuaResult<()> {
+        self.with_world(self.displayed_world().as_deref(), || {
+            self.state
+                .globals()
+                .get::<mlua::Table>("ui")?
+                .get::<mlua::Function>("help")?
+                .call::<()>(query)
+        })
+    }
+
     pub(crate) fn inspect_object(&self, world: &str, reference: &str) {
         let _ = self.with_world(Some(world), || {
             self.state

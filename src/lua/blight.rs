@@ -635,6 +635,12 @@ impl UserData for Blight {
                 .unwrap();
             Ok(())
         });
+        methods.add_function("help_search", |ctx, ()| {
+            let index = crate::ui::HelpIndex::load();
+            ctx.create_function(move |lua, query: String| {
+                lua.create_sequence_from(index.search(&query))
+            })
+        });
         methods.add_function("show_help", |ctx, (name, lock_scroll): (String, bool)| {
             let this_aux = ctx.globals().get::<AnyUserData>("blight")?;
             let this = this_aux.borrow::<Blight>()?;

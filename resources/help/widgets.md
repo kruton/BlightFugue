@@ -231,7 +231,13 @@ Use `scope` for a second heading and `query` for an initial filter.
 `newest_first = true` reads the list in reverse, removes duplicates and
 makes Up step toward older entries. The selection index starts at 1 in
 the filtered list. Call `list:close()` inside a key callback to cancel.
-Switching worlds cancels the picker.
+By default switching worlds cancels a key-binding picker.
+Set `modal=true` to open a world-owned list from an alias, timer or key
+binding. It stays open in that world until dismissed. Supply
+`search=function(query) ... end` to return ranked strings on each
+edit in place of the standard filter. `list:current()` returns the
+selected string and index. Set `list.notice` to replace the footer
+until the next key. See `/help blight` for the help search provider.
 
 ## Lua progress bars
 
@@ -290,7 +296,7 @@ Return an error string from save to keep the editor open.
 
 ## Input stack
 
-Ctrl-X stashes the current draft and cursor in the current world. Alt-X
+Press Ctrl-X to store a draft and its cursor in the current world. Alt-X
 restores the most recent draft. Restoring over another draft swaps the two.
 The stack stays in memory and clears when the world's scripts reload.
 
@@ -363,3 +369,29 @@ requires a single line. MOO code receives syntax highlighting.
 
 Nothing is submitted until you save. Reconnecting invalidates outstanding
 edits. Request another copy from the server before saving again.
+
+## Lua workflow controls
+
+The following helpers use the calling world's context. Call them from
+a key binding or alias. See `/help context` for background callbacks.
+
+- `ui.activity(query)` and `ui.recall(query)` open searchable lists.
+  Omit the query to start unfiltered. `ui.complete_words(input)` returns
+  complete draft strings. `ui.push_input()` and `ui.pop_input()` manage drafts.
+- `ui.compose(text, "moo")` opens the code composer. Omit the language
+  for plain text. `ui.paste(text)` opens paste review and
+  `ui.inspect("#42")` opens object actions.
+- `ui.trigger_form(pattern)` opens the trigger builder. `ui.watch(pattern)`
+  registers a global watch. Pass an empty string to manage existing watches.
+- `ui.jobs()` opens the job list. `ui.schedule(seconds, lines, count)`
+  returns a job ID or nil and an error. The interval must be between
+  0.05 and 86,400 seconds. The default sends each line once. A count
+  cycles through the list for that many sends, with zero repeating
+  until cancelled. `ui.kill(id)` returns whether it cancelled a job.
+
+```lua
+blight.bind("f6", function()
+    local id, err = ui.schedule(1, {"look", "score"})
+    if not id then print(err) end
+end)
+```

@@ -882,11 +882,29 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
                 }
             }
             Event::ShowHelp(hfile, lock) => {
-                if session.active_world_name() != crate::session::CONSOLE {
-                    screen.print_info("Help is available in /console");
+                let mut topic = hfile.as_str();
+                let mut opened = false;
+                if topic.is_empty() || topic.starts_with('?') {
+                    let query = topic.trim_start_matches('?').trim();
+                    let world = session.active_world_name();
+                    if !rt.headless_mode
+                        && session.setting(model::WIDGET_MODE, &world)
+                        && !session.setting(READER_MODE, &world)
+                    {
+                        match session.lua_script.lock().unwrap().browse_help(query) {
+                            Ok(()) => opened = true,
+                            Err(e) => screen.print_error(&e.to_string()),
+                        }
+                    }
+                    topic = if query.is_empty() { "help" } else { query };
                 }
-                session.lua_script.lock().unwrap().set_event_world(None);
-                help_handler.show_help(&hfile, lock)?;
+                if !opened {
+                    if session.active_world_name() != crate::session::CONSOLE {
+                        screen.print_info("Help is available in /console");
+                    }
+                    session.lua_script.lock().unwrap().set_event_world(None);
+                    help_handler.show_help(topic, lock)?;
+                }
             }
             Event::AddTimedEvent(duration, count, id, core) => {
                 session

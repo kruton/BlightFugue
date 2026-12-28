@@ -7,6 +7,22 @@ changes where you might need to take action.
 ---
 ## Unreleased
 
+- Manage multiple connections with `/world`, `/fg` and `/send`. Drafts,
+  tabs, protocol state and logs belong to each world. Check `/help context`
+  before migrating scripts that send data from callbacks.
+- Widget mode is on by default. Choose `/set widget_mode off` for split
+  mode or `/set reader_mode on` for a continuous transcript. See
+  `/help panes`, `/help mouse`, `/help accessibility` and `/help dialogs`.
+- Crossterm uses named keys. Replace raw escape bindings as described
+  in `/help bindings`. Empty Enter sends a blank line by default.
+  Use `/set last_command on` to restore command repetition.
+- Search commands with Ctrl-R, output with Alt-R and help with `/help`.
+  See `/help completion`, `/help keys`, `/help stack` and `/help edit`.
+- Create rules with `/trigger` or `/watch`. Schedule repeated commands
+  with `/repeat`, inspect jobs with `/ps` and review pastes with `/paste`.
+- See `/help moo`, `/help inspect` and `/help simpleedit` for MOO tools.
+- Audio is an optional build feature. See `/help audio`.
+
 The new field layouts replace `blight.status_line` and `blight.status_height`.
 See `/help status` for migration examples.
 

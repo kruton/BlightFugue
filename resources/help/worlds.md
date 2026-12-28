@@ -24,6 +24,8 @@ Use `/world` to open a saved server or return to its buffer. Other connections k
 
 Each world retains its draft, cursor, prompt mask, command recall, tabs, scroll position, status fields, tags, codec, protocol negotiation, and log. New worlds inherit the console's startup layout. The unread field counts each unread line once across tabs. Displaying a page acknowledges only that page.
 
+## Reader mode
+
 With `/set reader_mode on`, scrollback and search follow one continuous transcript. Switching worlds appends a world label, streams unread output from the selected tab, and shows a fresh prompt if one arrived in the background. Lines count as read when streamed. Your draft and cursor still follow the world. Use `/set reader_mode off` to return to the active world’s separate display.
 
 ## World panes
@@ -83,7 +85,7 @@ trigger.add("^Ready to continue[?]$", {}, function()
 end)
 ```
 
-`blight.worlds()` lists open server buffers in opening order, excluding the console. Each entry includes `name`, `id`, `stored_server_name`, `active`, `connected`, `pending`, `retrying`, and `unread`. Select a world by name or by its runtime ID converted to a string. Names take precedence. Colliding saved and direct connections receive distinct selectors.
+`blight.worlds()` lists open server buffers in opening order, excluding the console. Each entry includes `name`, `id`, `stored_server_name`, `active`, `connected`, `pending`, `retrying`, `unread`, and, when output exists, `latest` and `last_output` (Unix time). Select a world by name or by its runtime ID converted to a string. Names take precedence. Colliding saved and direct connections receive distinct selectors.
 
 ## Script ownership
 
