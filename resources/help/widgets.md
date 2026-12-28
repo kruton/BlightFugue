@@ -344,3 +344,6 @@ world's output. The defaults assume LambdaCore-style commands and your
 usual server permissions. Customize them by adding entries to
 `ui.object_actions`, for example
 `table.insert(ui.object_actions,{label="Copy",run=function(ref, form) blight.copy_text(ref) form:close() end})`.
+
+In widget mode click an underlined #123 reference in output to open the
+inspector in that pane’s world. Drag to copy without activating it.

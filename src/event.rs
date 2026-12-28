@@ -117,6 +117,7 @@ pub enum Event {
     ScrollBottom,
     Recall(String, u64),
     CopyText(String),
+    Inspect(String, String),
     Snapshot(String),
     Pane(String, String),
     MouseSelection(crossterm::event::MouseEvent),

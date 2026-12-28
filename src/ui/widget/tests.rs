@@ -288,3 +288,31 @@ fn only_visible_prompts_use_the_last_output_row() {
         wm.worlds.get_mut("away").unwrap().prompt = Line::from("");
     }
 }
+
+#[test]
+fn object_links_follow_rendered_columns_and_world() {
+    use crate::session::{WorldManager, CONSOLE};
+    use ratatui::layout::{Rect, Size};
+    let mut wm = WorldManager::new(None);
+    wm.ensure_world("away", None);
+    wm.panes
+        .split(CONSOLE, "away", true, Rect::new(0, 0, 81, 12))
+        .unwrap();
+    wm.worlds["away"]
+        .tab_set
+        .lock()
+        .unwrap()
+        .route_background(&Line::from("界 #123.name, #4:go()"));
+    let mut model = Model::new(History::for_tab(10), Options::default());
+    model.prepare_panes(&mut wm, Size::new(81, 12));
+    let mut term = ratatui::Terminal::new(TestBackend::new(81, 12)).unwrap();
+    term.draw(|f| {
+        let links = model.draw(f).objects;
+        assert_eq!(
+            links[0],
+            (Rect::new(44, 9, 9, 1), "away".into(), "#123.name".into())
+        );
+        assert_eq!(links[1].2, "#4:go");
+    })
+    .unwrap();
+}

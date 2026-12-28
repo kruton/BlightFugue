@@ -725,6 +725,16 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
                     }
                 };
             }
+            Event::Inspect(world, reference) => {
+                event_handler.switch_to_world(&world, &mut screen)?;
+                if session.active_world_name() == world {
+                    session
+                        .lua_script
+                        .lock()
+                        .unwrap()
+                        .inspect_object(&world, &reference);
+                }
+            }
             Event::Snapshot(op) => {
                 if let Err(e) = event_handler.snapshot(&op, &mut screen) {
                     screen.print_error(&e.to_string());

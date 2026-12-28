@@ -595,6 +595,16 @@ impl CommandBuffer {
                 }
             }
         }
+        if dismissed.is_none() && wheel.is_none() && self.mouse.popup.is_none() {
+            if let Some((_, world, object)) = self
+                .mouse
+                .objects
+                .iter()
+                .find(|(r, _, _)| r.contains((x, y).into()))
+            {
+                return Ok(Some(Event::Inspect(world.clone(), object.clone())));
+            }
+        }
         if dismissed.is_none() && !self.mouse.dividers.is_empty() {
             let wm = session.world_manager.lock().unwrap();
             if let Some(view) = wm

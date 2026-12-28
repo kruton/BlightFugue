@@ -13,6 +13,7 @@ use unicode_width::UnicodeWidthStr;
 
 #[derive(Default)]
 pub(crate) struct MouseTargets {
+    pub objects: Vec<(Rect, String, String)>,
     pub dividers: Vec<crate::ui::panes::Divider>,
     pub editor: Rect,
     pub offset: usize,
@@ -404,6 +405,7 @@ impl Model {
                 frame.render_widget(Paragraph::new(rule).style(band), row(bar.area, r));
             }
         }
+        let mut objects = vec![];
         for pane in &self.panes {
             let a = pane.view.area;
             if a.is_empty() {
@@ -420,7 +422,61 @@ impl Model {
                 frame.render_widget(Paragraph::new(label).style(style), row(a, a.y));
             }
             for line in &pane.page {
-                frame.render_widget(line.paragraph.clone(), line.rect)
+                frame.render_widget(line.paragraph.clone(), line.rect);
+                if modal.is_none() {
+                    let buf = frame.buffer_mut();
+                    for y in line.rect.y..line.rect.bottom() {
+                        let mut x = line.rect.x;
+                        while x < line.rect.right() {
+                            if buf[(x, y)].symbol() != "#" {
+                                x += 1;
+                                continue;
+                            }
+                            let start = x;
+                            x += 1;
+                            let at = |i| {
+                                if i < line.rect.right() {
+                                    buf[(i, y)].symbol()
+                                } else {
+                                    ""
+                                }
+                            };
+                            if at(x) == "-" {
+                                x += 1;
+                            }
+                            let digits = x;
+                            while matches!(at(x).as_bytes(), [b'0'..=b'9']) {
+                                x += 1;
+                            }
+                            if digits == x {
+                                continue;
+                            }
+                            if matches!(at(x), "." | ":") && x + 1 < line.rect.right() {
+                                let mut end = x + 1;
+                                while matches!(
+                                    at(end).as_bytes(),
+                                    [b'0'..=b'9' | b'a'..=b'z' | b'A'..=b'Z' | b'_' | b'-']
+                                ) {
+                                    end += 1;
+                                }
+                                if end > x + 1 {
+                                    x = end;
+                                }
+                            }
+                            let reference = (start..x).map(at).collect();
+                            objects.push((
+                                Rect::new(start, y, x - start, 1),
+                                pane.view.name.clone(),
+                                reference,
+                            ));
+                            for col in start..x {
+                                buf[(col, y)]
+                                    .modifier
+                                    .insert(ratatui::style::Modifier::UNDERLINED);
+                            }
+                        }
+                    }
+                }
             }
             if pane.view.has_prompt {
                 frame.render_widget(Paragraph::new(ansi(&pane.prompt)), row(a, a.bottom() - 1));
@@ -446,6 +502,7 @@ impl Model {
             popup = Some(self.draw_picker(frame, picker));
         }
         MouseTargets {
+            objects,
             dividers: self.dividers.clone(),
             editor: input,
             offset,
