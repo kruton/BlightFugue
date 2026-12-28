@@ -104,14 +104,16 @@ function ui.list(opts)
         local scope = picker.scope ~= "" and picker.scope or picker.title
         local n = math.min(index, #results)
         local label = string.format("[%s %d/%d] %s", scope, n, #results, picker.query)
-        local hint = picker.help ~= "" and ("   [" .. picker.help .. "]") or ""
+        local help = picker.notice or picker.help
+        local hint = help ~= "" and ("   [" .. help .. "]") or ""
         return label .. " → " .. (results[index] or "No match") .. hint, utf8.len(label) + 1, {
             title = picker.title, scope = picker.scope, query = picker.query,
-            items = results, selected = n, help = picker.help,
+            items = results, selected = n, help = help,
         }
     end
 
     local function handle(key, data)
+        picker.notice = nil
         if key == "esc" or key == "ctrl-c" then return nil end
         if key == "focus" or key == "select" then
             local target = tonumber(data)

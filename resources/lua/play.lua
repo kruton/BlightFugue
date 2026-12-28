@@ -26,7 +26,12 @@ function ui.recall(query)
     picker:on_key("tab",function() load(picker.scope=="World") end)
     picker:on_key("ctrl-y",function()
         local line = entries[picker:current()]
-        if line then blight.copy_text(line.text) end
+        if line then
+            blight.copy_text(line.text)
+            picker.notice = "Sent to terminal clipboard"
+        else
+            picker.notice = "No line to copy"
+        end
     end)
     picker:on_select(function(item)
         local line = entries[item]

@@ -1140,6 +1140,7 @@ search = {}
 ---@field newest_first? boolean
 
 ---@class WidgetList
+---@field notice? string Replaces the help text until the next key.
 ---@field title string
 ---@field scope string
 ---@field query string

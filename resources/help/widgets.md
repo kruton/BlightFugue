@@ -253,10 +253,16 @@ to remove the bar. Reloading the world's scripts clears its bars.
 
 ## Output recall
 
-Alt-R or `/recall [query]` searches up to 2,000 recent output lines.
+To find and copy previous output, use Alt-R or `/recall [query]`.
+The picker searches up to 2,000 recent output lines.
 Ctrl-S also opens recall when speech is unavailable. Tab toggles world
 and global scope, Ctrl-Y copies via OSC 52 and Enter jumps to the line
-in the current tab of its world. Gagged and skip-log lines are excluded.
+in the current tab of its world. The footer confirms the clipboard
+request and resets on the next key. If pasting still gives the old text,
+check that your terminal and any multiplexer allow OSC 52 clipboard writes.
+In tmux, `set -s set-clipboard on` allows applications in all panes on
+that server to write to the clipboard. The `external` setting blocks
+application requests. Gagged and skip-log lines are excluded.
 The in-memory index keeps up to 4,096 characters per line. Lua can use
 `blight.recent_output(all, limit)`, `blight.jump_output(world, id)`
 and `blight.copy_text(text)`.

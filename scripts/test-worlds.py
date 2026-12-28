@@ -68,12 +68,16 @@ def drag_to_copy(text, *, across=False):
     y = max(i for i, row in enumerate(rows[:-1]) if text in row) + 1
     x = rows[y - 1].index(text) + 1
     end = 110 if across else x + len(text) - 1
+    sequence = f"\x1b[<0;{x};{y}M\x1b[<32;{end};{y}M\x1b[<0;{end};{y}m"
+    expect_clipboard(text, "send-keys", "-H", *(f"{byte:02x}" for byte in sequence.encode()))
+
+
+def expect_clipboard(text, *action):
     with tempfile.NamedTemporaryFile() as capture:
         tmux("set-option", "-s", "set-clipboard", "off")
         tmux("pipe-pane", "cat > " + shlex.quote(capture.name))
         try:
-            sequence = f"\x1b[<0;{x};{y}M\x1b[<32;{end};{y}M\x1b[<0;{end};{y}m"
-            tmux("send-keys", "-H", *(f"{byte:02x}" for byte in sequence.encode()))
+            tmux(*action)
             expected = b"\x1b]52;c;" + base64.b64encode(text.encode())
             deadline = time.monotonic() + 5
             while expected not in Path(capture.name).read_bytes():
@@ -417,6 +421,25 @@ def exercise_play(first, second):
     wait_for("› tell Zylarion", input_line=True)
     tmux("send-keys", "C-u", "M-r")
     wait_for("Output recall")
+    tmux("send-keys", "Zylarion")
+    wait_for("1/1")
+    expect_clipboard("Zylarion holds #1234.", "send-keys", "C-y")
+    wait_for("Sent to terminal clipboard")
+    tmux("set-option", "-s", "set-clipboard", "on")
+    try:
+        tmux("set-buffer", "unchanged")
+        tmux("send-keys", "C-y")
+        deadline = time.monotonic() + 5
+        while tmux("save-buffer", "-") != "Zylarion holds #1234.":
+            if time.monotonic() > deadline:
+                raise AssertionError("Recall selection did not reach the tmux clipboard")
+            time.sleep(0.05)
+    finally:
+        tmux("set-option", "-s", "set-clipboard", "off")
+    tmux("send-keys", "nonexistent", "C-y")
+    wait_for("No line to copy")
+    tmux("send-keys", "C-u")
+    wait_for("Ctrl-Y copy")
     tmux("send-keys", "Tab")
     wait_for("Global")
     tmux("send-keys", "C-g", "/activity", "Enter")
