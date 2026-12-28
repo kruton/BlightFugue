@@ -132,7 +132,7 @@ def exercise(first, second):
     wait_for("› /world")
     wait_for("› /", input_line=True)
     tmux("send-keys", "Down")
-    wait_for("› /add_plugin")
+    wait_for("› /activity")
     tmux("send-keys", "C-u", "/wo")
     wait_for("› /world")
     tmux("send-keys", "Up")
@@ -405,11 +405,62 @@ def exercise_panes(a, b, first, second):
     wait_status(f" {a} ")
 
 
+def exercise_play(first, second):
+    first.sendall(b"Zylarion holds #1234.\r\n")
+    mouse_on("#1234")
+    wait_for("MOO inspector")
+    tmux("send-keys", "C-g", "tell Zyl", "Tab")
+    wait_for("› tell Zylarion", input_line=True)
+    tmux("send-keys", "C-x")
+    wait_for("›", input_line=True)
+    tmux("send-keys", "M-x")
+    wait_for("› tell Zylarion", input_line=True)
+    tmux("send-keys", "C-u", "M-r")
+    wait_for("Output recall")
+    tmux("send-keys", "Tab")
+    wait_for("Global")
+    tmux("send-keys", "C-g", "/activity", "Enter")
+    wait_for("Activity")
+    tmux("send-keys", "C-g", "/repeat 0.1 2 knock", "Enter")
+    expect_command(first, "knock")
+    expect_command(first, "knock")
+    expect_silence(first, second)
+
+
+def exercise_simpleedit(first, second):
+    first.sendall(b"#$#mcp version: 2.1 to: 2.1\r\n")
+    with first.makefile("rb", buffering=0) as replies:
+        response = replies.readline().decode()
+        assert response.startswith("#$#mcp authentication-key: "), response
+        key = response.split()[2]
+        package = "dns-org-mud-moo-simpleedit"
+        expect_command(first, f"#$#mcp-negotiate-can {key} package: {package} min-version: 1.0 max-version: 1.0")
+        expect_command(first, f"#$#mcp-negotiate-end {key}")
+        first.sendall((
+            f'#$#{package}-content {key} reference: "#1.test" name: "Server document" '
+            'type: moo-code content*: "" _data-tag: abc\r\n'
+            '#$#* abc content:   return 1;\r\n'
+            '#$#: abc\r\n'
+        ).encode())
+        wait_for("Server document")
+        expect_silence(first, second)
+        tmux("send-keys", "x", "C-z", "Enter", "finished", "Tab", "Enter")
+        header = replies.readline().decode()
+        assert header.startswith(f'#$#{package}-set {key} reference: "#1.test" type: moo-code '), header
+        tag = header.split()[-1]
+        expect_command(first, f"#$#* {tag} content:   return 1;")
+        expect_command(first, f"#$#* {tag} content: finished")
+        expect_command(first, f"#$#: {tag}")
+        expect_silence(first, second)
+
+
 def exercise_widgets(a, b, first, second):
     tmux("send-keys", "/set widget_mode on", "Enter")
     wait_for("›", input_line=True)
     wait_status(f" {a} ")
     exercise_panes(a, b, first, second)
+    exercise_play(first, second)
+    exercise_simpleedit(first, second)
     tmux("send-keys", "dialog-draft", "F5")
     wait_for("Profile editor")
     tmux("send-keys", "Ada", "Tab", "private-value", "Tab", "Space")
