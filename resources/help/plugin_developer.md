@@ -19,7 +19,10 @@ how it works.
 ## Help file
 If a user types `/help <plugin-name>` Blightmud will attempt to render the
 `README.md` file in your plugin repository. So try to keep this file
-instructive for Blightmud users.
+instructive for Blightmud users. Start with a short sentence describing
+what your plugin does. The search window uses the first line of prose
+as the description. Give each section a unique `## Heading` and a
+short introduction so users can find and open it directly.
 
 ## Hosting/Sharing
 Make your plugin available in a git repository. There are numerous options for

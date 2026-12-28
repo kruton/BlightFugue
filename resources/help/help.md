@@ -1,10 +1,14 @@
 # Help
 
-Type `/help` in widget mode to browse topics. Type words or a command
-to search the full text, including installed plugin READMEs. For example,
-try `resize pane` or `/vsplit`. Search runs locally. It ranks
-exact names, matching words and related sections using word embeddings
-built from the help text. No download or network connection is needed.
+Type `/help` in widget mode to browse topics with short descriptions.
+Search by task, keyboard shortcut, Lua function or slash command.
+For example, try `stash unfinished command`, `Ctrl-R`, `history.restore_output`
+or `/vsplit`.
+
+Search covers descriptions, keywords, aliases, the full manual and installed
+plugin READMEs. It ranks exact names, matching words and related sections
+using word embeddings built locally from the help text. No download or
+network connection is needed.
 
 - Use Up, Down, PageUp and PageDown to select a result. Enter opens
   the topic or matching section in the console. Click to open a result.

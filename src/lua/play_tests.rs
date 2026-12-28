@@ -297,7 +297,18 @@ fn help_picker_searches_body_text_and_opens_the_section() {
     let (session, reader) = session();
     session.world_manager.lock().unwrap().active_world = "a".into();
     let script = session.lua_script.lock().unwrap();
-    eval(&script, Some("a"), "ui.help()");
+    eval(
+        &script,
+        Some("a"),
+        r#"
+        local search = blight.help_search()
+        local key = search("player names")[1]
+        local hit = search("player names", true)[1]
+        assert(key == "widgets#Recent word completion" and hit.topic == key)
+        assert(hit.description:find("Complete names"))
+        ui.help()
+    "#,
+    );
     script.dialog_key("paste", Some("copy previous output"));
     script.dialog_key("enter", None);
     assert!(reader

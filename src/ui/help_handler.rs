@@ -137,10 +137,11 @@ impl HelpHandler {
         if matches.is_empty() {
             return None;
         }
-        Some(Line::from(format!(
-            "Matching help topics\n/help {}",
-            matches.join("\n/help ")
-        )))
+        let mut output = String::from("Matching help topics");
+        for key in matches {
+            output.push_str(&format!("\n/help {key} — {}", index.description(key)));
+        }
+        Some(Line::from(output))
     }
 }
 
@@ -276,6 +277,16 @@ mod help_test {
     fn file_not_present() {
         let handler = handler();
         assert_eq!(handler.parse_helpfile("nothing"), None);
+    }
+
+    #[test]
+    fn text_results_include_descriptions() {
+        let results = handler()
+            .search_helpfiles("stash unfinished command")
+            .unwrap();
+        assert!(results
+            .clean_line()
+            .contains("/help widgets#Input stack — Stash an unfinished command"));
     }
 
     #[test]

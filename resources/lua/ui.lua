@@ -173,9 +173,9 @@ function ui.help(query)
         search=function(text)
             local items = {}
             targets = {}
-            for i,key in ipairs(search(text)) do
-                local label = key:gsub("#", "  ·  ", 1)
-                items[i],targets[label] = label,key
+            for i,hit in ipairs(search(text, true)) do
+                local label = hit.topic:gsub("#", "  ·  ", 1) .. "  —  " .. hit.description
+                items[i],targets[label] = label,hit.topic
             end
             return items
         end

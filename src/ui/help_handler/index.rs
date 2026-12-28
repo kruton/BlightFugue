@@ -1,52 +1,57 @@
 use super::{contents, load_files};
 use std::collections::BTreeMap;
 
+struct Metadata {
+    description: &'static str,
+    keywords: &'static str,
+    aliases: &'static str,
+}
+
+static CATALOG: std::sync::LazyLock<BTreeMap<&str, Metadata>> = std::sync::LazyLock::new(|| {
+    let mut catalog = BTreeMap::new();
+    for row in include_str!("../../../resources/help/catalog.tsv")
+        .lines()
+        .skip(1)
+    {
+        let mut fields = row.split('\t');
+        let key = fields.next().unwrap();
+        let entry = Metadata {
+            description: fields.next().expect("missing help description"),
+            keywords: fields.next().expect("missing help keywords"),
+            aliases: fields.next().filter(|s| *s != "-").unwrap_or_default(),
+        };
+        let previous = catalog.insert(key, entry);
+        assert!(
+            fields.next().is_none() && previous.is_none(),
+            "Invalid help row {key}"
+        );
+    }
+    catalog
+});
+
 pub(super) fn resolve(name: &str) -> &str {
     let name = name.strip_prefix('/').unwrap_or(name);
-    match name {
-        "aliases" => "alias",
-        "triggers" => "trigger",
-        "scripte_example" => "script_example",
-        "clock" => "status#Commands",
-        "world" | "fg" | "bg" | "switch" | "console" | "listsockets" | "send" | "connect"
-        | "disconnect" | "dc" | "reconnect" | "rc" => "worlds#Choosing a world",
-        "addworld" | "listworlds" | "unworld" | "add_server" | "remove_server" | "list_servers"
-        | "ls" => "servers",
-        "vsplit" | "hsplit" | "pane" | "panes" => "worlds#World panes",
-        "restore_output" | "backlog" => "logging#Restore previous output",
-        "session" => "worlds#Session snapshots",
-        "context" => "worlds#Which world does Lua use?",
-        "reader" | "reader_mode" => "worlds#Reader mode",
-        "recall" => "widgets#Output recall",
-        "completion" | "suggestions" => "widgets#Command suggestions",
-        "words" => "widgets#Recent word completion",
-        "activity" => "widgets#Activity",
-        "edit" | "editor" => "widgets#Multiline editing",
-        "stack" | "draft" => "widgets#Input stack",
-        "trigger_builder" => "widgets#Trigger builder",
-        "jobs" | "repeat" | "quote" | "ps" | "kill" => "widgets#Background jobs",
-        "watch" | "unwatch" => "widgets#Watch list",
-        "keys" | "keymap" => "widgets#Keyboard presets",
-        "paste" => "widgets#Paste review",
-        "moo" => "widgets#MOO code",
-        "inspect" => "widgets#MOO inspector",
-        "mcp" | "simpleedit" => "widgets#MCP SimpleEdit",
-        "mouse" | "clipboard" => "widgets#Mouse",
-        "accessibility" => "widgets#Accessibility and motion",
-        "dialogs" | "dialog" => "widgets#Lua dialogs",
-        "lists" => "widgets#Lua lists",
-        "progress" => "widgets#Lua progress bars",
-        "set" => "settings",
-        "start_log" | "stop_log" => "logging",
-        "lua" | "load" => "scripting",
-        "s" => "search",
-        "plugins" | "add_plugin" | "load_plugin" | "remove_plugin" | "enable_plugin"
-        | "disable_plugin" | "update_plugins" => "plugin",
-        "tts_rate" | "tts_keypresses" | "no_tts" => "tts",
-        "test" => "trigger",
-        "quit" | "q" => "help",
-        _ => name,
+    CATALOG
+        .iter()
+        .find_map(|(&key, meta)| {
+            meta.aliases
+                .split_whitespace()
+                .any(|alias| alias == name)
+                .then_some(key)
+        })
+        .unwrap_or(name)
+}
+
+fn plugin_summary(body: &str) -> String {
+    let mut fenced = false;
+    for line in body.lines().map(str::trim) {
+        if line.starts_with("```") || line.starts_with("~~~") {
+            fenced = !fenced;
+        } else if !fenced && !line.is_empty() && !line.starts_with(['#', '<', '!', '[']) {
+            return line.trim_matches(['*', '`']).chars().take(96).collect();
+        }
     }
+    "Plugin documentation".into()
 }
 
 fn headings(text: &str) -> impl Iterator<Item = (usize, &str)> {
@@ -125,6 +130,7 @@ fn dot(a: &Vector, b: &Vector) -> f32 {
 pub(crate) struct HelpIndex {
     entries: BTreeMap<String, Vector>,
     idf: Vector,
+    descriptions: BTreeMap<String, String>,
 }
 
 impl HelpIndex {
@@ -149,6 +155,7 @@ impl HelpIndex {
     fn new<'a>(pages: impl IntoIterator<Item = (&'a str, &'a str)>) -> Self {
         let mut entries = BTreeMap::new();
         let mut idf = Vector::new();
+        let mut descriptions = BTreeMap::new();
         for (name, text) in pages {
             let mut parts = headings(text).peekable();
             let mut start = 0;
@@ -162,6 +169,17 @@ impl HelpIndex {
                 for word in tokens(&key) {
                     *vector.entry(word).or_default() += 6.;
                 }
+                let description = if let Some(meta) = CATALOG.get(key.as_str()) {
+                    for field in [meta.description, meta.keywords, meta.aliases] {
+                        for word in tokens(field) {
+                            *vector.entry(word).or_default() += 4.;
+                        }
+                    }
+                    meta.description.to_owned()
+                } else {
+                    plugin_summary(&text[start..end])
+                };
+                descriptions.insert(key.clone(), description);
                 entries.insert(key, vector);
                 let Some((offset, title)) = parts.next() else {
                     break;
@@ -187,7 +205,15 @@ impl HelpIndex {
                 *weight /= norm;
             }
         }
-        Self { entries, idf }
+        Self {
+            entries,
+            idf,
+            descriptions,
+        }
+    }
+
+    pub(crate) fn description(&self, key: &str) -> &str {
+        &self.descriptions[key]
     }
 
     #[cfg(test)]
@@ -265,9 +291,57 @@ mod tests {
     use super::*;
 
     #[test]
+    fn manual_has_search_metadata_for_every_page_and_section() {
+        let mut topics = std::collections::BTreeSet::new();
+        for (name, source) in load_files() {
+            topics.insert(name.to_string());
+            for (_, heading) in headings(&contents(source)) {
+                topics.insert(format!("{name}#{heading}"));
+            }
+        }
+        for (_, heading) in headings(include_str!("../../../resources/help/tts.md")) {
+            topics.insert(format!("tts#{heading}"));
+        }
+        for key in &topics {
+            let entry = &CATALOG[key.as_str()];
+            assert!(
+                !entry.description.is_empty() && !entry.keywords.is_empty(),
+                "{key}"
+            );
+            for alias in entry.aliases.split_whitespace() {
+                assert_eq!(resolve(alias), key);
+            }
+        }
+        for key in CATALOG.keys() {
+            assert!(topics.contains(*key), "{key}");
+        }
+    }
+
+    #[test]
+    fn plugin_sections_can_supply_their_own_summary() {
+        let index = HelpIndex::new([(
+            "demo",
+            "# Example\n\nFind hidden doors.\n## Route\nFollow a trail.",
+        )]);
+        assert_eq!(index.description("demo"), "Find hidden doors.");
+        assert_eq!(index.description("demo#Route"), "Follow a trail.");
+    }
+
+    #[test]
     fn search_understands_commands_and_related_terms() {
         let index = HelpIndex::load();
         for (query, first) in [
+            ("split screen vertically", "worlds#World panes"),
+            ("stash unfinished command", "widgets#Input stack"),
+            ("old chat logs", "logging#Restore previous output"),
+            ("player names", "widgets#Recent word completion"),
+            ("reverse search", "history#Search with Ctrl-R"),
+            (
+                "mute movement animations",
+                "widgets#Accessibility and motion",
+            ),
+            ("notify mentions", "widgets#Watch list"),
+            ("restore_output", "logging#Restore previous output"),
             ("/vsplit", "worlds#World panes"),
             ("copy previous output", "widgets#Output recall"),
             ("store draft", "widgets#Input stack"),

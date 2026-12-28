@@ -92,12 +92,17 @@ search modal directly.
 
 `blight.help_search()` builds a local index and returns a function.
 Pass a query to that function to get ranked topic and section names.
-An empty query lists topics in alphabetical order.
+An empty query lists topics in alphabetical order. Pass `true` as the
+second argument for a list of records with `topic` and `description`.
+Use the topic as the argument to `blight.show_help`.
 
 ```lua
 local search = blight.help_search()
-local hits = search("resize panes")
-if hits[1] then blight.show_help(hits[1], true) end
+local hits = search("resize panes", true)
+if hits[1] then
+    print(hits[1].description)
+    blight.show_help(hits[1].topic, true)
+end
 ```
 
 - `subject`     The name of the helpfile to show

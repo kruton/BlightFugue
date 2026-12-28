@@ -113,7 +113,7 @@ def exercise(first, second):
     tmux("send-keys", "/help", "Enter")
     wait_for("Search help")
     tmux("send-keys", "copy previous output")
-    wait_for("› widgets  ·  Output recall")
+    wait_for("› widgets  ·  Output recall  —  Find and copy received lines")
     tmux("send-keys", "Enter")
     wait_for("Ctrl-Y copies")
     tmux("send-keys", "End", "/help ? split worlds", "Enter")

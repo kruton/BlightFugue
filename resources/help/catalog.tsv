@@ -1,0 +1,153 @@
+topic	description	keywords	aliases
+help	Browse the manual and find commands	documentation index topics reference instructions	quit q
+help#First connection	Connect to a game and switch worlds	beginner first login server hostname port disconnect	-
+help#Find a feature	Choose a guide by task	features overview directory shortcuts	-
+help#Scripting reference	Find Lua modules by purpose	api modules developer reference automation	-
+welcome	Get started with Blightmud	start beginner introduction home version	-
+welcome#Changes	Find the latest release notes	updates release changes	-
+welcome#Getting started?	Open your first connection	tutorial getting started first mud	-
+changes	Review releases and breaking changes	changelog upgrade migration compatibility	-
+changes#Unreleased	See what changed since the last release	new features latest defaults migrate	-
+changes#TTYPE changes	Update terminal negotiation scripts	upgrade mtts screen reader compatibility	-
+changes#Changes to prompt handling	Review old prompt behavior	upgrade ga eor telnet prompt	-
+changes#Changes to file monitoring	Adapt to file change events	upgrade filesystem notifications	-
+changes#Blight module	Migrate legacy blight method calls	upgrade lua colon dot syntax	-
+changes#Triggers	Port older trigger definitions	legacy migration add_trigger	-
+changes#Aliases	Port older command aliases	legacy migration add_alias	-
+changes#Mud communication	Move calls to the mud module	legacy migration network send	-
+changes#Logging	Move logging calls to the log module	legacy migration start_log	-
+changes#Scripts	Update legacy script loading calls	legacy migration reload	-
+changes#Timers	Update legacy timer calls	legacy migration scheduling	-
+changes#Storage	Update legacy storage calls	legacy migration persistence	-
+changes#Core	Move low-level calls to the core module	legacy migration protocol	-
+changes#TTS	Migrate older speech commands	legacy migration speech synthesis	-
+changes#The GMCP module has been re-worked	Update GMCP scripts	legacy migration telnet	-
+logging	Save plain text transcripts per world	record file location folder timestamps automatic logging_enabled	start_log stop_log
+logging#Restore previous output	Read old chat logs on login	old chat logs replay reconnect backlog scrollback previous session tail history.restore_output	restore_output backlog
+blight	Control the client from Lua	client api output display dimensions key bindings show_help help_search	-
+bindings	Bind keys to Lua actions	hotkeys shortcuts remap keyboard controls crossterm escape sequences	-
+bindings#Default keys	Look up built-in keyboard shortcuts	cheat sheet navigation cursor delete word pageup pagedown	-
+core	Manage Telnet and client internals	protocol negotiation subnegotiation operating system command line arguments	-
+command_line	Choose startup flags and options	cli arguments command line launch startup options executable	-
+tts	Check text-to-speech support	screen reader speech voice accessibility narrator	tts_rate tts_keypresses no_tts
+tts#Macros	Control speech with slash commands	speaking speed rate keypress	-
+tts#Settings	Configure spoken output	speech enable disable preferences	-
+tts#Functions	Control the speech engine from Lua	speak voice queue stop	-
+tts#Bindings	Find speech keyboard controls	keyboard shortcut interrupt silence	-
+status	Customize the bar above the input	statusline bottom bar hud clock unread alerts fields tinyfugue	-
+status#Commands	Add, move, hide or reset fields	status layout rows reorder remove clock time show	clock
+status#Lua layouts	Arrange custom fields and rows in Lua	align width order per world custom status	-
+status#Values and accessibility	Set colors and spoken labels	semantic meaning accessible ansi style labels	-
+status#Migrating older scripts	Replace retired status methods	migration status_height status_line compatibility ready	-
+alias	Turn shortcuts into commands	abbreviations macros expand typed input shortcuts lua alias.add	aliases
+alias#Creating an Alias	Match typed commands with Lua patterns	regex callback capture arguments expansion	-
+alias#Alias	Inspect or toggle one alias	enable disable remove id	-
+alias#AliasGroup	Manage a set of aliases together	group bulk toggle enable disable	-
+script	Load and reload Lua scripts	script.reset require reload_world reset runtime config	-
+script#Tips and tricks	Make script development easier	reload development workflow	-
+spellcheck	Check spelling with Hunspell dictionaries	typo misspelled correction language dictionary suggestions	-
+trigger	React to incoming text with Lua	triggers automation rules auto reply regex gag highlight	triggers test
+trigger#Trigger Options	Configure how a trigger matches	gag count prompt raw once world matching	-
+trigger#Module functions	Create, find and remove triggers	trigger.add trigger.get clear manage	-
+trigger#Trigger	Control a single trigger	enable disable id callback	-
+trigger#TriggerGroup	Control several triggers together	group bulk enable disable	-
+timers	Run Lua callbacks on a schedule	alarm interval delay repeated action tick countdown	-
+timers#Creating a Timer	Schedule one or more callbacks	timer.add seconds count world scope	-
+gmcp	Exchange structured game data via GMCP	generic mud communication protocol telnet modules packages json	-
+gmcp#Complete GMCP example:	Follow a working GMCP script	example register receive send package	-
+msdp	Track server variables with MSDP	mud server data protocol report subscribe values statistics	-
+mssp	Read server information with MSSP	mud server status protocol metadata population uptime	-
+mssp#Functions	Access MSSP fields in Lua	server status variables	-
+regex	Match and replace text using patterns	regular expressions capture groups case insensitive substitute	-
+line	Inspect and modify a line of text	raw clean ansi flags replace gag skip_log tags	-
+mud	Send, receive and route world traffic	connection callbacks mud.send_to mud.input mud.on_connect network telnet	-
+fs	Monitor local files and directories	filesystem folder watcher changes fs.monitor	-
+fs#The FSEvent object	Inspect a file change notification	path event callback	-
+fs#Example	Try a file monitor in Lua	directory example reload watcher	-
+audio	Play music and sound effects	sound playback alsa mp3 wav vorbis flac build audio feature	-
+audio#Playback options	Loop music or adjust volume	amplify louder quieter gain repeat	-
+log	Control session logging from Lua	transcript log.start log.stop recording	-
+log#Previous output	Request log history from Lua	log.restore_output previous lines reconnect	-
+config_scripts	Run Lua configuration at startup	autoload init startup file path config directory automatic scripts	-
+scripting	Learn to automate Blightmud with Lua	programming macros beginner scripts api tutorial	lua load
+scripting#The following categories of methods exist:	Libraries	modules functions scripting reference	-
+scripting#IDE / Editor support (LuaLS)	Set up Lua types	language server autocomplete lsp ide vscode annotations	-
+settings	View and change client preferences	configuration settings.ron options switches toggles defaults	set
+storage	Save Lua data in memory or on disk	persistent key value store session variables database	-
+storage#World storage	Keep script data separate per world	private namespace per server world_disk_read world_disk_write	-
+colors	Style terminal text with ANSI colors	colours formatting foreground background escape cformat	-
+colors#Foreground colors	Set the text color	foreground colour font	-
+colors#Background colors	Set the color behind text	background colour fill	-
+colors#Bright foreground colors	Use bright text colors	light foreground palette	-
+colors#Bright background colors	Use bright background colors	light background palette	-
+colors#Reset all colors	Restore default text colors	reset clear ansi formatting	-
+colors#cformat utility	Format colored strings in Lua	color interpolation markup cformat	-
+tasks	Run cooperative Lua background tasks	coroutines sleep yield asynchronous concurrency	-
+tasks#World ownership	Keep tasks in their original world	tasks.spawn_global scope context foreground	-
+socket	Send data to a separate TCP service	socket connect outgoing external terminal one way	-
+plugin	Install and manage extensions	add update remove disable enable plugins packages git	plugins add_plugin load_plugin remove_plugin enable_plugin disable_plugin update_plugins
+plugin_developer	Build and share a plugin	author extension develop package git repository	-
+plugin_developer#Structure	Organize a plugin directory	entry point files layout	-
+plugin_developer#Aliases, Triggers etc.	Add commands and rules	plugin callbacks aliases triggers	-
+plugin_developer#Help file	Make a plugin README searchable	documentation markdown plugin help	-
+plugin_developer#Hosting/Sharing	Publish a plugin repository	share git hosting install	-
+servers	Save and list connection profiles	address book bookmarks favorite servers host port tls definitions	addworld listworlds unworld add_server remove_server list_servers ls
+worlds	Manage multiple simultaneous connections	worlds sessions servers buffers tinyfugue multitasking	-
+worlds#Choosing a world	Open, switch or disconnect a world	foreground background reconnect switch cycle broadcast send alt-left alt-right alt-w	world fg bg switch console listsockets send connect disconnect dc reconnect rc
+worlds#Reader mode	Keep a continuous screen reader transcript	visual off accessible linear history blind reader_mode	reader reader_mode
+worlds#World panes	Split the screen vertically or horizontally	split screen vertically horizontally side by side stacked tmux resize divider focus alt-up alt-down	vsplit hsplit pane panes
+worlds#Which world does Lua use?	Choose the callback world	scope context foreground background active current callbacks with_world	context
+worlds#Script ownership	Scope scripts and callbacks to a world	per world local global lifecycle cleanup reload	-
+worlds#Saved options	Configure a saved world	auto reconnect retry codec encoding protocols notifications settings	-
+worlds#Session snapshots	Save and restore a workspace	persist restart layout panes drafts resume session.json	session
+worlds#Previous session output	Recover earlier chat	history.restore_output previous connection transcript	-
+search	Search scrollback with a regular expression	find text regex next previous ctrl-up ctrl-down	s
+scrolling	Scroll back while live output continues	page up down mouse wheel scrollback split home end	-
+ttype	Advertise terminal capabilities to a MUD	terminal type telnet negotiation mtts term	-
+ttype#MTTS Options and the default:	Set terminal flags	screen reader utf8 ansi bitmask	-
+json	Encode and decode JSON in Lua	parse serialize tables data strings	-
+prompt	Read and edit the command line from Lua	input buffer cursor position prompt.get prompt.set listener	-
+prompt_mask	Decorate unsent input without changing it	mask highlight typed characters prompt_mask.set	-
+history	Recall and edit previous commands	sent input command history up down arrow keys	-
+history#Search with Ctrl-R	Search past commands across worlds	reverse search ctrl-r fzf global world previous commands	-
+history#Context aware history	Match a typed prefix	prefix partial smart_history command_search	-
+history#Output and drafts	Recall text or drafts	unsent command draft output history	-
+widgets	Use the Ratatui interface and Lua widgets	widget_mode display screen visual on split mode ratatui tachyonfx	-
+widgets#World panes	Control visible panes from Lua	ui.panes geometry dimensions layout naws	-
+widgets#Mouse	Select text and copy it to the clipboard	drag mouse wheel click highlight osc52 clipboard mouse_enabled	mouse clipboard
+widgets#Command suggestions	Complete slash commands	fuzzy autocomplete suggestions popup tab enter arrow keys	completion suggestions
+widgets#Accessibility and motion	Set motion and contrast	mute movement animations disable effects high contrast at-spi molerat screen reader	accessibility
+widgets#Lua dialogs	Build windows with buttons and inputs	forms modal controls ui.window checkbox listbox textbox password gui	dialogs dialog
+widgets#Lua lists	Create a searchable picker in Lua	ui.list modal filter menu selection search results	lists
+widgets#Lua progress bars	Show health and mana	ui.progress gauge meter hp mana threshold	progress
+widgets#Output recall	Find and copy received lines	previous output fuzzy search messages scrollback jump ctrl-y alt-r clipboard	recall
+widgets#Recent word completion	Complete names and words	tab autocomplete nickname player names tell suggestions	words
+widgets#Activity	See unread worlds and recent messages	dashboard activity list background idle preview alt-a	activity
+widgets#Multiline editing	Compose and edit several lines	editor compose multiline undo redo alt-e ctrl-z textarea	edit editor
+widgets#Input stack	Stash an unfinished command for later	store draft stash unfinished command push pop swap ctrl-x alt-x	stack draft
+widgets#Trigger builder	Create a trigger using a form	interactive dialog rule highlight replace hide gag reply	trigger_builder
+widgets#Background jobs	Schedule or stop jobs	repeat quote queue batch lines delay stop cancel list jobs	jobs repeat quote ps kill
+widgets#Watch list	Highlight mentions across worlds	notify mentions alert pages notification highlight watch regex	watch unwatch
+widgets#Keyboard presets	Choose a keymap or rebind a key	vim emacs bash shortcuts remap keys hotkeys	keys keymap
+widgets#Paste review	Preview and pace a multiline paste	bracketed paste confirm delay prefix suffix escape dots	paste
+widgets#MOO code	Edit MOO programs with syntax colors	programming verbs code highlighting syntax editor	moo
+widgets#MOO inspector	Click object references to inspect them	lambda moo properties verbs clickable links object id	inspect
+widgets#MCP SimpleEdit	Edit a document requested by the server	remote editing mcp 2.1 simpleedit save moo-code	mcp simpleedit
+widgets#Lua workflow controls	Open tools from Lua	ui.schedule ui.kill ui.compose ui.activity ui.recall helpers	-
+script_example	Try a Lua trigger and alias example	sample script greeting combat beginner tutorial	scripte_example
+tags	Mark and filter output with tags	labels symbols color line groups hide	-
+tags#Enabling tag rendering	Show or hide tag symbols	ctrl-t toggle visibility	-
+tags#Setting tags on lines	Assign tags to incoming lines	trigger marker label symbol	-
+tags#Filtering lines by tag	Hide or reveal tagged lines	mask filter exclude	-
+tags#See also	Find related tagging APIs	references line bindings	-
+tabs	Separate output into filtered tabs	channels chat combat organize messages	-
+tabs#Tab indicator row	Display tab names and unread counts	top bar badge tab_indicator_visible	-
+tabs#Behavior notes	Understand tab routing and scrollback	main unread history matching rules	-
+tabs#Routing from triggers	Choose a tab from a trigger	route messages callback	-
+tabs#Example	Set up filtered tabs in Lua	example chat combat filters	-
+tabs#Feature detection	Check for tab support in scripts	compatibility api availability	-
+top_area	Add custom rows above the output	topbar header title rows host_status	-
+top_area#Built-in rows	Configure the host and tab indicators	default rows hide_topbar host_status tab_indicator	-
+top_area#Lua API for arbitrary rows	Create custom rows	prefix badge custom top row layout	-
+top_area#Tab visual states	Style active and unread tabs	tab indicator color highlight	-
+top_area#See also	Find related display settings	references tabs tags settings	-

@@ -478,7 +478,8 @@ function BlightLib.quit() end
 ---@param lock_scroll boolean
 function BlightLib.show_help(name, lock_scroll) end
 
----@return fun(query: string): string[]
+---@alias HelpHit {topic: string, description: string}
+---@return fun(query: string, details?: boolean): string[]|HelpHit[]
 function BlightLib.help_search() end
 
 ---Searches backwards in the output buffer using a Regex.

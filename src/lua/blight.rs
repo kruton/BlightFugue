@@ -637,8 +637,19 @@ impl UserData for Blight {
         });
         methods.add_function("help_search", |ctx, ()| {
             let index = crate::ui::HelpIndex::load();
-            ctx.create_function(move |lua, query: String| {
-                lua.create_sequence_from(index.search(&query))
+            ctx.create_function(move |lua, (query, details): (String, Option<bool>)| {
+                let keys = index.search(&query);
+                if !details.unwrap_or(false) {
+                    return lua.create_sequence_from(keys);
+                }
+                let results = lua.create_table_with_capacity(keys.len(), 0)?;
+                for key in keys {
+                    let hit = lua.create_table()?;
+                    hit.set("topic", key)?;
+                    hit.set("description", index.description(key))?;
+                    results.push(hit)?;
+                }
+                Ok(results)
             })
         });
         methods.add_function("show_help", |ctx, (name, lock_scroll): (String, bool)| {
