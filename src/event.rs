@@ -133,6 +133,7 @@ pub enum Event {
     Speak(String, bool),
     SpeakStop,
     StartLogging(String, bool),
+    RestoreOutput(usize),
     StopLogging,
     StopMusic,
     StopSFX,
@@ -309,6 +310,53 @@ impl EventHandler {
             .unwrap()
             .log_str(&format!("[**] {message}"));
         self.display_info(world, message, screen);
+    }
+
+    pub fn restore_output(
+        &self,
+        limit: usize,
+        screen: &mut Box<dyn UserInterface>,
+    ) -> anyhow::Result<()> {
+        let name = self.session.context_world_name();
+        if name == crate::session::CONSOLE {
+            return Ok(());
+        }
+        let (logger, tabs) = {
+            let wm = self.session.world_manager.lock().unwrap();
+            let Some(world) = wm.worlds.get(&name) else {
+                return Ok(());
+            };
+            if world.restored_output {
+                return Ok(());
+            }
+            (world.logger.clone(), world.tab_set.clone())
+        };
+        let (time, output) = logger.lock().unwrap().previous_output(&name, limit)?;
+        let lines: Vec<_> = output.into_iter().map(Line::from).collect();
+        let mut wm = self.session.world_manager.lock().unwrap();
+        let active = wm.active_world == name;
+        let world = wm.worlds.get_mut(&name).unwrap();
+        world.restored_output = true;
+        if lines.is_empty() {
+            return Ok(());
+        }
+        for line in lines.iter().rev() {
+            world.recent.push_front(crate::session::RecentLine {
+                id: line.id,
+                time,
+                text: line.clean_line().to_owned(),
+            });
+        }
+        while world.recent.len() > 2000 {
+            world.recent.pop_front();
+        }
+        drop(wm);
+        if let Some(history) = tabs.lock().unwrap().stored_main_history() {
+            history.prepend(&lines);
+        } else if active {
+            screen.prepend_output(&lines)?;
+        }
+        Ok(())
     }
 
     fn current_connection(&self, name: &str, id: u64) -> bool {

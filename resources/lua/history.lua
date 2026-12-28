@@ -213,4 +213,5 @@ for _, direction in ipairs({"previous", "next"}) do
     end
 end
 function mod.clear_world(world) states[world] = nil end
+mod.restore_output = log.restore_output
 return mod

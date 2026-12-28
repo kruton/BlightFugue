@@ -13,6 +13,17 @@ impl Log {
 
 impl UserData for Log {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_function("restore_output", |ctx, limit: Option<usize>| {
+            let limit = limit.unwrap_or(100);
+            if !(1..=2000).contains(&limit) {
+                return Err(mlua::Error::runtime("Expected 1–2000 lines"));
+            }
+            let backend: Backend = ctx.named_registry_value(BACKEND)?;
+            backend
+                .writer
+                .send(Event::RestoreOutput(limit))
+                .map_err(mlua::Error::external)
+        });
         methods.add_function("start", |ctx, name: String| {
             let backend: Backend = ctx.named_registry_value(BACKEND)?;
             backend

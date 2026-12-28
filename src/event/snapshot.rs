@@ -150,6 +150,7 @@ impl EventHandler {
                 d.set(text);
                 d.set_pos(pos);
             }
+            w.restored_output = !b.history.is_empty();
             for (time, text) in b.history {
                 let line = Line::from(text);
                 w.remember(&line);

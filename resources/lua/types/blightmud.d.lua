@@ -873,6 +873,10 @@ function LogLib.start(name) end
 ---Stops the current logging session.
 function LogLib.stop() end
 
+---Prepend previous log output once per world buffer.
+---@param limit? integer Defaults to 100, maximum 2000.
+function LogLib.restore_output(limit) end
+
 ---@type LogLib
 log = {}
 
@@ -1384,6 +1388,10 @@ HistoryLib = {}
 
 ---Starts World/Global command search from a key binding.
 function HistoryLib.search() end
+
+---Prepend previous log output once per world buffer.
+---@param limit? integer Defaults to 100, maximum 2000.
+function HistoryLib.restore_output(limit) end
 
 ---Navigates to the previous command in history.
 ---With the `command_search` setting enabled, filters by the current prompt prefix.

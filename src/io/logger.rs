@@ -23,6 +23,7 @@ pub trait LogWriter {
 
     fn set_timestamps(&mut self, enabled: bool);
 
+    fn previous_output(&self, world: &str, limit: usize) -> Result<(i64, Vec<String>)>;
     fn is_logging(&self) -> bool;
 }
 
@@ -30,18 +31,20 @@ pub trait LogWriter {
 pub struct Logger {
     file: Option<BufWriter<StripWriter<File>>>,
     timestamps: bool,
+    path: Option<std::path::PathBuf>,
 }
 
 impl Logger {
     pub fn new(timestamps: bool) -> Self {
         Self {
             file: None,
+            path: None,
             timestamps,
         }
     }
 }
 
-fn get_and_ensure_log_dir(host: &str) -> std::path::PathBuf {
+fn log_dir(host: &str) -> std::path::PathBuf {
     let safe_name: String = host
         .bytes()
         .map(|byte| {
@@ -57,21 +60,21 @@ fn get_and_ensure_log_dir(host: &str) -> std::path::PathBuf {
     } else {
         safe_name
     };
-    let path = crate::DATA_DIR.clone().join("logs").join(safe_name);
-    std::fs::create_dir_all(&path).ok();
-    path
+    crate::DATA_DIR.join("logs").join(safe_name)
 }
 
 impl LogWriter for Logger {
     fn start_logging(&mut self, host: &str) -> Result<()> {
         if self.file.is_none() {
-            let path = get_and_ensure_log_dir(host);
+            let path = log_dir(host);
+            std::fs::create_dir_all(&path)?;
 
             let logfile = path.join(format!(
                 "{}.log",
                 Local::now().format("%Y%m%d.%H:%M:%S%.9f")
             ));
-            self.file = Some(BufWriter::new(StripWriter::new(File::create(logfile)?)));
+            self.file = Some(BufWriter::new(StripWriter::new(File::create(&logfile)?)));
+            self.path = Some(logfile);
         }
         Ok(())
     }
@@ -111,6 +114,59 @@ impl LogWriter for Logger {
         Ok(())
     }
 
+    fn previous_output(&self, world: &str, limit: usize) -> Result<(i64, Vec<String>)> {
+        use std::io::{Read, Seek, SeekFrom};
+        let dir = log_dir(world);
+        if !dir.is_dir() {
+            return Ok((0, vec![]));
+        }
+        let previous = std::fs::read_dir(dir)?
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_type().is_ok_and(|ty| ty.is_file()))
+            .map(|entry| entry.path())
+            .filter(|p| {
+                p.extension().is_some_and(|ext| ext == "log")
+                    && !(self.is_logging() && self.path.as_ref() == Some(p))
+            })
+            .max();
+        let Some(path) = previous else {
+            return Ok((0, vec![]));
+        };
+        let mut file = File::open(path)?;
+        let metadata = file.metadata()?;
+        let time = chrono::DateTime::<Local>::from(metadata.modified()?).timestamp();
+        const MAX_BYTES: u64 = 1024 * 1024;
+        let offset = metadata.len().saturating_sub(MAX_BYTES);
+        file.seek(SeekFrom::Start(offset))?;
+        let mut bytes = Vec::new();
+        file.take(MAX_BYTES).read_to_end(&mut bytes)?;
+        let text = String::from_utf8_lossy(&bytes);
+        let mut input = text.lines();
+        if offset > 0 {
+            input.next();
+        }
+        let mut lines: Vec<_> = input
+            .rev()
+            .filter(|line| {
+                let body = if line.starts_with('[') && line.get(9..11) == Some("] ") {
+                    &line[11..]
+                } else {
+                    line
+                };
+                !body.starts_with("> ") && !body.trim().is_empty()
+            })
+            .take(limit)
+            .map(|s| {
+                s.chars()
+                    .filter(|c| !c.is_control() || *c == '\t')
+                    .take(4096)
+                    .collect()
+            })
+            .collect();
+        lines.reverse();
+        Ok((time, lines))
+    }
+
     fn is_logging(&self) -> bool {
         self.file.is_some()
     }
@@ -124,6 +180,25 @@ impl LogWriter for Logger {
 mod logger_tests {
 
     use super::*;
+
+    #[test]
+    fn previous_log_excludes_input_and_current_file() {
+        let mut logger = Logger::default();
+        let name = format!("restore:{}", std::process::id());
+        let dir = log_dir(&name);
+        assert!(!dir.ends_with(&name));
+        logger.start_logging(&name).unwrap();
+        logger
+            .log_str("omitted\nold\n> private\n[12:00:00] > private\n[12:00:01] new")
+            .unwrap();
+        logger.stop_logging().unwrap();
+        logger.start_logging(&name).unwrap();
+        logger.log_str("live").unwrap();
+        let (_, lines) = logger.previous_output(&name, 2).unwrap();
+        assert_eq!(lines, ["old", "[12:00:01] new"]);
+        logger.stop_logging().unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn test_logger() {
@@ -184,8 +259,8 @@ mod logger_tests {
     }
 
     #[test]
-    fn test_get_and_ensure_log_dir() {
-        let path = get_and_ensure_log_dir("test_create_dir");
+    fn test_log_dir() {
+        let path = log_dir("test_create_dir");
         assert!(path.to_string_lossy().contains("test_create_dir"));
     }
 

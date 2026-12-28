@@ -328,7 +328,11 @@ impl UserData for Blight {
                                 .extend(w.recent.iter().rev().take(limit).map(|line| (name, line)));
                         }
                     }
-                    entries.sort_unstable_by_key(|(_, line)| std::cmp::Reverse(line.id));
+                    if all.unwrap_or(false) {
+                        entries.sort_unstable_by_key(|(_, line)| {
+                            std::cmp::Reverse((line.time, line.id))
+                        });
+                    }
                     for (name, line) in entries.into_iter().take(limit) {
                         let row = ctx.create_table()?;
                         row.set("world", name.as_str())?;

@@ -126,3 +126,8 @@ definitions. Direct connections reuse their stored address and TLS
 settings. Nothing is submitted from a restored draft. Put
 `blight.session("restore")` in startup Lua for automatic restoration.
 Use `/session clear` to delete the snapshot.
+
+## Previous session output
+
+Use `history.restore_output(100)` inside `mud.on_connect` to prepend
+older output from the world's session logs. See `/help restore_output`.

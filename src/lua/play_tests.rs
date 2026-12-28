@@ -291,3 +291,15 @@ fn empty_screen_clear_drops_recall_and_completion_for_one_world() {
     assert!(wm.worlds["a"].recent.is_empty());
     assert_eq!(wm.worlds["b"].recent.len(), 1);
 }
+
+#[test]
+fn log_restore_is_scoped_and_bounded() {
+    let (session, reader) = session();
+    session.world_manager.lock().unwrap().active_world = "a".into();
+    let script = session.lua_script.lock().unwrap();
+    eval(&script, Some("b"), "assert(not pcall(history.restore_output,0)); assert(not pcall(history.restore_output,2001)); history.restore_output()");
+    assert!(reader
+        .try_iter()
+        .filter_map(|e| session.unwrap_event(e))
+        .any(|(e, owner)| e == Event::RestoreOutput(100) && owner.as_deref() == Some("b")));
+}

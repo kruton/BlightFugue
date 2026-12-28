@@ -390,6 +390,10 @@ impl UserInterface for SplitScreen {
         self.scroll_data.lock(lock)
     }
 
+    fn prepend_output(&mut self, lines: &[crate::model::Line]) -> Result<()> {
+        self.scroll_data.pos += self.history.prepend(lines);
+        self.setup()
+    }
     fn line_index(&self, _id: u64) -> Option<usize> {
         self.history.iter().position(|l| l.id == _id)
     }

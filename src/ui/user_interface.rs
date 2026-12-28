@@ -49,6 +49,10 @@ pub trait UserInterface {
     fn clear_output_area(&mut self) -> Result<()>;
     fn scroll_down(&mut self) -> Result<()>;
     fn scroll_lock(&mut self, lock: bool) -> Result<()>;
+    fn prepend_output(&mut self, lines: &[crate::model::Line]) -> Result<()> {
+        let _ = lines;
+        Ok(())
+    }
     fn line_index(&self, _id: u64) -> Option<usize> {
         None
     }

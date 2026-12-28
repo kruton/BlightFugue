@@ -110,6 +110,12 @@ def exercise(first, second):
     a = f"127.0.0.1:{first.getsockname()[1]}"
     b = f"127.0.0.1:{second.getsockname()[1]}"
     wait_status(" (no world) ")
+    for world, text in [(a, "previous-one"), (b, "previous-two")]:
+        directory = Path(os.environ["BLIGHTMUD_DEBUG_DIR"]) / "data" / "logs" / world.replace(":", "%3A")
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "20000101.00:00:00.log").write_text(
+            f"outside-tail\n{text}\n[12:34:56] > private-input\nlast-{text}\n"
+        )
     assert tmux("display-message", "-p", "#{mouse_any_flag}").strip() == "1"
     tmux("send-keys", "/set mouse_enabled off", "Enter")
     wait_for("mouse_enabled => off")
@@ -169,6 +175,11 @@ def exercise(first, second):
     with first.accept()[0] as first_peer:
         first_peer.settimeout(5)
         wait_for(f"[{a} connected]")
+        wait_for("last-previous-one")
+        screen = tmux("capture-pane", "-p")
+        assert screen.count("last-previous-one") == 1
+        assert "outside-tail" not in screen and "private-input" not in screen
+        assert screen.index("last-previous-one") < screen.index("Connected to " + a)
         exercise_terminal_input(first_peer)
         tmux("send-keys", "/connect -b " + b.replace(":", " "), "Enter")
         with second.accept()[0] as peer:
@@ -182,6 +193,8 @@ def exercise(first, second):
             tmux("send-keys", "M-w")
             wait_for(f"[{b} connected]")
             wait_for("background-text")
+            wait_for("last-previous-two")
+            assert "last-previous-one" not in tmux("capture-pane", "-p")
             peer.sendall(b"live-after-switch\r\n")
             wait_for("live-after-switch")
             tmux("send-keys", draft_b)
@@ -613,6 +626,10 @@ if __name__ == "__main__":
     ):
         os.environ["BLIGHTMUD_DEBUG_DIR"] = root
         script.write(b"""
+            mud.on_connect(function()
+                history.restore_output(2)
+                history.restore_output(2)
+            end)
             blight.bind("f5", function()
                 local form = ui.window({title="Profile editor",children={
                     ui.input({id="name",label="Name"}),

@@ -16,3 +16,10 @@ sure automatic logging is disabled. See `/help logging` for more information.
 
 ***log.stop()***
 Stop logging.
+
+## Previous output
+
+`log.restore_output(limit)` is also available as
+`history.restore_output(limit)`. Use it in a connection callback to
+prepend previous session output to the world's scrollback.
+See `/help restore_output` for limits and a startup example.

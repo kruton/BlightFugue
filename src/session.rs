@@ -50,6 +50,7 @@ pub struct RecentLine {
 }
 
 pub struct World {
+    pub restored_output: bool,
     pub recent: std::collections::VecDeque<RecentLine>,
     pub display: WorldDisplay,
     #[allow(dead_code)]
@@ -134,6 +135,7 @@ impl World {
             connecting: false,
             close_requested: false,
             unread_prompt: false,
+            restored_output: false,
             recent: Default::default(),
             dialog: None,
             gauges: Default::default(),

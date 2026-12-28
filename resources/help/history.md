@@ -37,3 +37,13 @@ Will shift the current prompt to the next command.
 This requires that you previously navigated up through the history.
 
 Recall and history navigation are separate for each world. `history.previous_global_command()` and `history.next_global_command()` navigate an explicit global history. World history persists when `save_history` is enabled for that world.
+
+## Output and drafts
+
+- Alt-R or `/recall` searches received lines. Ctrl-Y requests a clipboard
+  copy of the selected text. See `/help recall`.
+- To restore earlier output from existing session logs, use
+  `history.restore_output(100)` in a connection callback.
+  See `/help restore_output`.
+- Ctrl-X and Alt-X stash and restore the current unsubmitted draft.
+  See `/help stack` and `/help edit`.

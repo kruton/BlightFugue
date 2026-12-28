@@ -379,6 +379,11 @@ impl UserInterface for WidgetScreen {
     fn scroll_lock(&mut self, lock: bool) -> Result<()> {
         self.model.scroll.lock(lock)
     }
+    fn prepend_output(&mut self, lines: &[crate::model::Line]) -> Result<()> {
+        self.model.scroll.pos += self.model.history.prepend(lines);
+        self.selection = None;
+        Ok(())
+    }
     fn line_index(&self, _id: u64) -> Option<usize> {
         self.model.history.iter().position(|l| l.id == _id)
     }

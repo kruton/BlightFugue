@@ -349,6 +349,10 @@ impl TabSet {
         Ok(())
     }
 
+    pub(crate) fn stored_main_history(&mut self) -> Option<&mut History> {
+        self.tabs[0].history.as_mut()
+    }
+
     pub(crate) fn background_history(&mut self) -> Option<&mut History> {
         self.tabs[self.active].history.as_mut()
     }

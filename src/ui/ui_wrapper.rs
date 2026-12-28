@@ -168,6 +168,9 @@ impl UserInterface for UiWrapper {
         self.screen.scroll_lock(lock)
     }
 
+    fn prepend_output(&mut self, lines: &[crate::model::Line]) -> Result<()> {
+        self.screen.prepend_output(lines)
+    }
     fn line_index(&self, _id: u64) -> Option<usize> {
         self.screen.line_index(_id)
     }

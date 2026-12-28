@@ -371,6 +371,15 @@ impl UserInterface for ReaderScreen {
         self.scroll_data.lock(lock)
     }
 
+    fn prepend_output(&mut self, lines: &[crate::model::Line]) -> Result<()> {
+        self.history.prepend(lines);
+        self.scroll_data.pos += self.transcript.prepend(lines);
+        if self.scroll_data.active {
+            self.draw_scroll()
+        } else {
+            self.reset_scroll()
+        }
+    }
     fn line_index(&self, _id: u64) -> Option<usize> {
         self.transcript.iter().position(|l| l.id == _id)
     }

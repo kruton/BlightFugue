@@ -96,6 +96,7 @@ impl ContextSender {
                     | Event::SetHistoryCapacity(_)
                     | Event::TabCommand(_)
                     | Event::StartLogging(_, _)
+                    | Event::RestoreOutput(_)
                     | Event::StopLogging
                     | Event::FindForward(_)
                     | Event::FindBackward(_)

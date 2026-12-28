@@ -214,6 +214,22 @@ impl History {
         self.drain();
     }
 
+    pub fn prepend(&mut self, lines: &[Line]) -> usize {
+        let room = self.capacity.saturating_sub(self.inner.len());
+        let lines = &lines[lines.len().saturating_sub(room)..];
+        let old = self.visible.len();
+        for line in lines {
+            self.retain(line.id);
+        }
+        self.inner.splice(..0, lines.iter().cloned());
+        self.rebuild_visible();
+        let added = self.visible.len() - old;
+        if let Some(scroll) = &mut self.saved_scroll {
+            scroll.pos += added;
+        }
+        added
+    }
+
     pub fn append_line(&mut self, line: Line) {
         if !line.is_masked(&self.tag_mask) {
             self.visible.push(line.clone());
@@ -355,6 +371,20 @@ mod test {
             goal += 1000;
             index += 1;
         }
+    }
+
+    #[test]
+    fn prepend_keeps_live_output_and_unread_state() {
+        let mut h = History::for_tab(1);
+        h.set_capacity(3);
+        h.append("live");
+        let id = h.get(0).id;
+        h.activity.lock().unwrap().pending.insert(id);
+        h.prepend(&[Line::from("a"), Line::from("b"), Line::from("c")]);
+        assert_eq!(h.len(), 3);
+        assert_eq!(h.get(0).line(), "b");
+        assert_eq!(h.get(2).id, id);
+        assert_eq!(h.unread(), 1);
     }
 
     #[test]

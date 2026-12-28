@@ -616,6 +616,11 @@ For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
                 }
                 _ => {}
             },
+            Event::RestoreOutput(limit) => {
+                if let Err(err) = event_handler.restore_output(limit, &mut screen) {
+                    screen.print_error(&err.to_string());
+                }
+            }
             Event::StartLogging(filename, force) => {
                 let world = session.context_world_name();
                 if force || session.setting(LOGGING_ENABLED, &world) {
