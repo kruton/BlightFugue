@@ -1130,6 +1130,7 @@ search = {}
 ---@field selected integer 1-based filtered index or zero for no match
 
 ---@class ListOptions
+---@field modal? boolean Allow showing the list from a command or callback.
 ---@field title? string
 ---@field scope? string
 ---@field query? string
@@ -1150,6 +1151,9 @@ function WidgetList:show() end
 
 ---@param items string[]
 function WidgetList:set_items(items) end
+
+---@return string|nil
+function WidgetList:current() end
 
 ---@param key string
 ---@param callback fun(list: WidgetList)
@@ -1268,6 +1272,8 @@ function StatusLib.describe() end
 ---@field only fun()
 
 ---@class DialogControl
+---@field document? boolean Use the multiline editor for this textarea.
+---@field language? "moo"
 ---@field id? string
 ---@field label? string
 ---@field value? any
@@ -1325,6 +1331,22 @@ function StatusLib.describe() end
 ---@field tree fun(opts: DialogControl): DialogControl
 ---@field image fun(opts: DialogControl): DialogControl
 ---@field datum fun(opts: DialogControl): DialogControl
+---@field recall fun(query?: string)
+---@field activity fun(query?: string)
+---@field complete_words fun(input: string): string[]
+---@field push_input fun()
+---@field pop_input fun()
+---@field editor fun(opts: EditorOptions): DialogWindow
+---@field compose fun(text?: string, language?: "moo"): DialogWindow
+---@field paste fun(text: string): DialogWindow
+---@field trigger_form fun(pattern?: string): DialogWindow
+---@field watch fun(pattern: string)
+---@field schedule fun(seconds: number, commands: string[], count?: integer): integer?, string?
+---@field jobs fun()
+---@field kill fun(id: integer): boolean
+---@field keymap fun(name: "bash"|"emacs"|"vim"|"default")
+---@field inspect fun(ref: string): DialogWindow
+---@field object_actions {label: string, command?: string, run?: fun(ref: string, form: DialogWindow)}[]
 ---@field panes PaneLib
 ---@field commands string[] Slash command names for the default suggestion provider
 ---@field status StatusLib
@@ -1979,7 +2001,34 @@ BG_BWHITE = "\x1b[107m"
 ---@class ConnectOptions: WorldOptions
 ---@field background? boolean Keep the foreground unchanged. Defaults to the caller's background state.
 
+---@class EditorOptions
+---@field title? string
+---@field text? string
+---@field action? string
+---@field language? "moo"
+---@field save fun(text: string): string? Return an error message to keep the editor open.
+
+---@class OutputEntry
+---@field id integer
+---@field world string
+---@field text string
+---@field time integer Unix timestamp
+
+---@param all? boolean Include all worlds
+---@param limit? integer Default 2000, maximum 10000
+---@return OutputEntry[] Newest first
+function BlightLib.recent_output(all, limit) end
+---@param world string
+---@param id integer
+function BlightLib.jump_output(world, id) end
+---@param text string
+function BlightLib.copy_text(text) end
+---@param operation "save"|"restore"|"clear"
+function BlightLib.session(operation) end
+
 ---@class WorldInfo
+---@field last_output? integer Unix timestamp
+---@field latest? string
 ---@field host string
 ---@field port integer
 ---@field tls boolean
