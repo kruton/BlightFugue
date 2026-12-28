@@ -603,6 +603,18 @@ impl Model {
                         panel
                     });
                     frame.render_widget(&*area, r);
+                    if c.moo {
+                        let gutter = area
+                            .line_number_width()
+                            .saturating_sub(area.scroll_offset().1)
+                            .min(r.width);
+                        super::document::highlight_moo(
+                            frame.buffer_mut(),
+                            Rect::new(r.x + gutter, r.y, r.width - gutter, r.height),
+                            bg,
+                            self.options.high_contrast,
+                        );
+                    }
                 } else if matches!(c.kind.as_str(), "input" | "password" | "textarea") {
                     let label = format!("{prefix}{}: ", plain(&c.label));
                     let w = label.width().min(usize::from(r.width / 2)) as u16;

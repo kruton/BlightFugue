@@ -98,7 +98,7 @@ function ui.editor(opts)
     local editor = ui.window({title=opts.title or "Compose", width=100,
         help="Enter newline  Tab controls  Ctrl-Z undo  Ctrl-Y redo  Esc cancel",
         children={
-            ui.textarea({id="body",label="Document",value=value,document=true}),
+            ui.textarea({id="body",label="Document",value=value,document=true,language=opts.language}),
             ui.label({id="error",label=""}),
             ui.row({ui.button({id="save",label=opts.action or "Save"}),
                     ui.button({id="cancel",label="Cancel"})})
@@ -113,8 +113,8 @@ function ui.editor(opts)
     return editor
 end
 
-function ui.compose(text)
-    return ui.editor({text=text,action="Send lines",save=function(body)
+function ui.compose(text,language)
+    return ui.editor({text=text,language=language,action="Send lines",save=function(body)
         if not blight.is_connected() then return "World is disconnected" end
         for _,line in ipairs(lines(body)) do mud.send_to(world(),line) end
     end})
@@ -388,3 +388,4 @@ command("paste",function(arg)
         print("Paste review "..arg)
     else ui.paste(arg) end
 end)
+command("moo",function(text) ui.compose(text,"moo") end)

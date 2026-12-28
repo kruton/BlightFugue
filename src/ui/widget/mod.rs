@@ -21,6 +21,7 @@ mod tests;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Control {
     pub(crate) document: Option<Document>,
+    pub moo: bool,
     pub kind: String,
     pub join: bool,
     pub label: String,
@@ -36,6 +37,7 @@ impl mlua::FromLua for Control {
                 .get::<Option<mlua::AnyUserData>>("document")?
                 .map(|ud| ud.borrow::<Document>().map(|d| d.clone()))
                 .transpose()?,
+            moo: t.get::<Option<bool>>("moo")?.unwrap_or_default(),
             kind: t.get("kind")?,
             join: t.get("join")?,
             label: t.get("label")?,

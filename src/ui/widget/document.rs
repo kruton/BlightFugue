@@ -68,3 +68,61 @@ impl UserData for Document {
         });
     }
 }
+
+#[cfg(test)]
+#[test]
+fn moo_highlighting_is_display_only() {
+    use ratatui::{buffer::Buffer, layout::Rect, style::Color};
+    let rect = Rect::new(0, 0, 40, 1);
+    let mut buf = Buffer::empty(rect);
+    buf.set_string(0, 0, "if (#42:name() == \"hello\")", Style::default());
+    highlight_moo(&mut buf, rect, Color::Black, false);
+    assert_eq!(buf[(0, 0)].fg, Color::Magenta);
+    assert_eq!(buf[(4, 0)].fg, Color::Cyan);
+    assert_eq!(buf[(18, 0)].fg, Color::Green);
+    assert_eq!(buf[(4, 0)].symbol(), "#");
+}
+
+pub(super) fn highlight_moo(
+    buffer: &mut ratatui::buffer::Buffer,
+    rect: ratatui::layout::Rect,
+    bg: ratatui::style::Color,
+    contrast: bool,
+) {
+    use ratatui::style::{Color, Modifier};
+    use unicode_width::UnicodeWidthStr;
+    static TOKENS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r#""(?:[^"\\]|\\.)*"?|#-?\d+|\$\w+|\b(?:if|else|elseif|endif|for|in|endfor|while|endwhile|break|continue|return|fork|endfork|try|except|finally|endtry|any|pass)\b|\b\d+\b"#).unwrap()
+    });
+    for y in rect.y..rect.bottom() {
+        let mut text = String::new();
+        let mut offsets = vec![];
+        let mut x = rect.x;
+        while x < rect.right() {
+            let s = buffer[(x, y)].symbol();
+            offsets.push((text.len(), x));
+            text.push_str(s);
+            x += s.width().max(1) as u16;
+        }
+        let mut cells = offsets.into_iter().peekable();
+        for token in TOKENS.find_iter(&text) {
+            let color = match token.as_str().as_bytes()[0] {
+                b'"' => Color::Green,
+                b'#' | b'$' => Color::Cyan,
+                b'0'..=b'9' => Color::Yellow,
+                _ => Color::Magenta,
+            };
+            while let Some(&(byte, col)) = cells.peek() {
+                if byte >= token.end() {
+                    break;
+                }
+                cells.next();
+                let cell = &mut buffer[(col, y)];
+                if byte >= token.start() && (cell.bg == bg || cell.bg == Color::Reset) {
+                    cell.set_fg(if contrast { Color::Yellow } else { color });
+                    cell.modifier.insert(Modifier::BOLD);
+                }
+            }
+        }
+    }
+}

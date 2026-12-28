@@ -328,3 +328,10 @@ bracketed multiline pastes in this world. `/paste off` restores the
 default single-line paste. Adjust the prefix, suffix, dot escaping and
 delay before choosing Queue. A final newline is ignored. Use `/ps`
 to stop a transfer.
+
+## MOO code
+
+`/moo [text]` opens the multiline composer with syntax colors for MOO
+keywords, strings, numbers and references. It sends the lines exactly
+as edited. Include any programming command and terminator your MOO
+expects. Lua editors can request `language="moo"`.

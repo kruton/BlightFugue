@@ -123,7 +123,7 @@ function ui.window(opts)
             local prev = targets[#rows] and targets[#rows].control
             local join = c.group and prev and prev.group == c.group and prev ~= c
             rows[#rows+1] = {kind=c.kind, label=label, value=value, cursor=cursor,
-                enabled=editable(c), document=c.document, join=join or false}
+                enabled=editable(c), moo=c.language=="moo", document=c.document, join=join or false}
             targets[#rows] = {control=c, target=target}
             items[#rows] = display
             if focus == c and (not target or cursor or target == c.index) then selected = #rows end
