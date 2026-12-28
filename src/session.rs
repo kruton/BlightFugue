@@ -83,11 +83,11 @@ pub struct World {
 
 impl World {
     pub fn remember(&mut self, line: &crate::model::Line) {
-        if line.flags.gag || line.flags.skip_log || line.clean_line().trim().is_empty() {
-            return;
-        }
         if line.flags.screen_clear {
             self.recent.clear();
+        }
+        if line.flags.gag || line.flags.skip_log || line.clean_line().trim().is_empty() {
+            return;
         }
         if self.recent.len() >= 2000 {
             self.recent.pop_front();

@@ -273,3 +273,21 @@ assert(document.save("stale"))
 "##,
     );
 }
+
+#[test]
+fn empty_screen_clear_drops_recall_and_completion_for_one_world() {
+    let (session, _events) = session();
+    let mut wm = session.world_manager.lock().unwrap();
+    for key in ["a", "b"] {
+        wm.worlds
+            .get_mut(key)
+            .unwrap()
+            .remember(&crate::model::Line::from("Alice"));
+    }
+    wm.worlds
+        .get_mut("a")
+        .unwrap()
+        .remember(&crate::model::Line::from("\x1b[2J"));
+    assert!(wm.worlds["a"].recent.is_empty());
+    assert_eq!(wm.worlds["b"].recent.len(), 1);
+}
