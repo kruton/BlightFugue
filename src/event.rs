@@ -1083,6 +1083,12 @@ impl EventHandler {
                             }
                             return Ok(());
                         }
+                        if !line.flags.mcp
+                            && (line.line().starts_with("#$#") || line.line().starts_with("#$\""))
+                            && script.mcp_active(&target_world)
+                        {
+                            line.set_content(&format!("#$\"{}", line.line()));
+                        }
                         if let Ok(mut parser) = telnet_parser.lock() {
                             if let TelnetEvents::DataSend(buffer) = parser.send_text(line.line()) {
                                 let codec = self
@@ -1447,7 +1453,7 @@ impl EventHandler {
 
     pub fn handle_output_events(
         &self,
-        event: Event,
+        mut event: Event,
         screen: &mut Box<dyn UserInterface>,
     ) -> Result {
         let context = self.session.context_world_name();
@@ -1482,16 +1488,22 @@ impl EventHandler {
                 return Ok(());
             }
         }
-        if let Event::MudOutput(world, line) = &event {
-            if line.line().starts_with("#$#")
-                && self
-                    .session
-                    .lua_script
-                    .lock()
-                    .unwrap()
-                    .handle_mcp(world, line.line())
-            {
-                return Ok(());
+        if let Event::MudOutput(world, line) = &mut event {
+            if line.line().starts_with("#$#") {
+                let script = self.session.lua_script.lock().unwrap();
+                if script.handle_mcp(world, line.line()) {
+                    let output = script.get_output_lines();
+                    drop(script);
+                    for extra in output {
+                        self.route_and_print(world, &extra, screen);
+                    }
+                    return Ok(());
+                }
+            } else if let Some(text) = line.line().strip_prefix("#$\"") {
+                if self.session.lua_script.lock().unwrap().mcp_active(world) {
+                    let unquoted = text.to_owned();
+                    line.set_content(&unquoted);
+                }
             }
         }
         self.handle_logging(event.clone())?;

@@ -219,6 +219,7 @@ fn load_files() -> HashMap<&'static str, &'static str> {
         "trigger" => "trigger.md",
         "timers" => "timers.md",
         "gmcp" => "gmcp.md",
+        "mcp" => "mcp.md",
         "msdp" => "msdp.md",
         "mssp" => "mssp.md",
         "regex" => "regex.md",

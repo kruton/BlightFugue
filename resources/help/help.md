@@ -67,6 +67,6 @@ Use `/load path/to/script.lua` to load a file into the current scope.
   **timers**, **tasks**, **script**, **log**.
 - Interface — **blight**, **dialogs**, **lists**, **progress**, **colors**,
   **prompt**, **prompt_mask**.
-- Connections — **mud**, **socket**, **core**, **gmcp**, **msdp**,
+- Connections — **mud**, **socket**, **core**, **mcp**, **gmcp**, **msdp**,
   **mssp**, **ttype**.
 - Data — **storage**, **fs**, **json**.

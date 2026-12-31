@@ -53,6 +53,7 @@ pub struct Flags {
     pub replace_last: bool,
     pub prompt: bool,
     pub bypass_script: bool,
+    pub mcp: bool,
     pub matched: bool,
     pub tts_gag: bool,
     pub tts_interrupt: bool,
@@ -178,10 +179,14 @@ fn filter_screen_clear_sequences(s: &str) -> (String, bool) {
 
 fn get_content_from(line: &str) -> (String, String, bool, bool) {
     let mut clean_utf8 = true;
-    let trimmed = line.trim_end().to_string();
+    let trimmed = if line.starts_with("#$#* ") {
+        line.trim_end_matches(['\r', '\n'])
+    } else {
+        line.trim_end()
+    };
 
     // Filter out screen-clearing sequences before storing content
-    let (content, screen_clear) = filter_screen_clear_sequences(&trimmed);
+    let (content, screen_clear) = filter_screen_clear_sequences(trimmed);
 
     let bytes = strip_ansi(&content);
     let clean_content = if let Ok(clean) = String::from_utf8(bytes.clone()) {
@@ -436,6 +441,14 @@ mod test_line {
             0xA2, 0xF0, 0xA4, 0xAD, 0xA2, 0xF0, 0xA4, 0xAD,
         ]);
         assert_eq!(line.is_utf8(), false);
+    }
+
+    #[test]
+    fn mcp_continuations_preserve_whitespace() {
+        let raw = "#$#* x body:   code  \t";
+        assert_eq!(Line::from(format!("{raw}\r\n").as_bytes()).line(), raw);
+        assert_eq!(Line::from(raw.to_owned()).line(), raw);
+        assert_eq!(Line::from("ordinary text  ").line(), "ordinary text");
     }
 
     #[test]

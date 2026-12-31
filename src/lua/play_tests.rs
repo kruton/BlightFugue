@@ -243,10 +243,10 @@ mud.send_to=function(world,line,opts)
     table.insert(sent,line)
 end
 ui.editor=function(opts) document=opts end
-assert(ui._mcp("#$#mcp version: 2.1 to: 2.1"))
+assert(mcp._receive("#$#mcp version: 2.1 to: 2.1"))
 key=sent[1]:match("authentication%-key: (%d+)")
 function start(k)
-    return ui._mcp('#$#dns-org-mud-moo-simpleedit-content '..k..' reference: "#1.test" name: "Test field" type: moo-code content*: "" _data-tag: foo')
+    return mcp._receive('#$#dns-org-mud-moo-simpleedit-content '..k..' reference: "#1.test" name: "Test field" type: moo-code content*: "" _data-tag: foo')
 end
 assert(not start("bad"))
 assert(start(key))
@@ -255,20 +255,20 @@ assert(start(key))
     eval(
         &script,
         Some("b"),
-        r##"assert(not start(key) and not ui._mcp("#$#: foo"))"##,
+        r##"assert(not start(key) and not mcp._receive("#$#: foo"))"##,
     );
     eval(
         &script,
         Some("a"),
         r##"
-assert(ui._mcp("#$#* foo content:   return 1;"))
-assert(ui._mcp("#$#* foo content: "))
-assert(ui._mcp("#$#: foo"))
-assert(document.text=="  return 1;\n" and document.language=="moo" and #sent==3)
+assert(mcp._receive("#$#* foo content:   return 1;"))
+assert(mcp._receive("#$#* foo content: "))
+assert(mcp._receive("#$#: foo"))
+assert(document.text=="  return 1;\n" and document.language=="moo" and #sent==4)
 blight.is_connected=function() return true end
 assert(not document.save("new\nline"))
-assert(sent[4]:find('reference: "#1.test"',1,true) and sent[5]:match("content: new$"))
-assert(ui._mcp("#$#mcp version: 2.1 to: 2.1"))
+assert(sent[5]:find('reference: #1.test',1,true) and sent[6]:match("content: new$"))
+assert(mcp._receive("#$#mcp version: 2.1 to: 2.1"))
 assert(document.save("stale"))
 "##,
     );
@@ -341,4 +341,145 @@ fn log_restore_is_scoped_and_bounded() {
         .try_iter()
         .filter_map(|e| session.unwrap_event(e))
         .any(|(e, owner)| e == Event::RestoreOutput(100) && owner.as_deref() == Some("b")));
+}
+
+#[test]
+fn mcp_packages_negotiate_and_reply_in_the_originating_session() {
+    let (session, _events) = session();
+    let script = session.lua_script.lock().unwrap();
+    eval(
+        &script,
+        Some("a"),
+        r##"
+sent = {}
+mud = setmetatable({}, {__index=mud})
+mud.send_to = function(world, line, opts)
+    assert(opts.gag and opts.skip_log)
+    table.insert(sent, {world, line})
+end
+mcp.register("test-pkg", "1.2", "1.12", {
+    ["read-doc"] = function(fields, reply)
+        assert(blight.current_world()=="a")
+        received, respond = fields, reply
+    end,
+    ping = function() calls = (calls or 0) + 1 end
+}, {scope="global"})
+function connect(high)
+    sent = {}
+    assert(mcp._receive("#$#mcp version: 2.0 to: 2.1"))
+    local key = sent[1][2]:match("authentication%-key: (%d+)")
+    assert(sent[4][2]=="#$#mcp-negotiate-can "..key.." package: test-pkg min-version: 1.2 max-version: 1.12")
+    assert(sent[5][2]=="#$#mcp-negotiate-end "..key)
+    assert(mcp._receive("#$#mcp-negotiate-can "..key.." package: TEST-PKG min-version: 1.0 max-version: "..high))
+    assert(mcp._receive("#$#mcp-negotiate-end "..key))
+    return key
+end
+a = connect("1.10")
+assert(mcp.version("test-pkg")=="1.10")
+assert(not mcp._receive("#$#test-pkg-ping bad"))
+assert(mcp._receive("#$#test-pkg-ping "..a))
+assert(calls==1)
+assert(mcp._receive('#$#test-pkg-read-doc '..a..' Name: "a\\"b" body*: "" meta*: "" _data-tag: x'))
+assert(mcp._receive("#$#* x body:   indented"))
+assert(mcp._receive("#$#* x META: "))
+assert(not received)
+"##,
+    );
+    eval(
+        &script,
+        Some("b"),
+        r##"
+b = connect("1.1")
+assert(not mcp.version("test-pkg"))
+assert(not mcp.send("test-pkg", "ping"))
+assert(not mcp._receive("#$#: x"))
+mcp._receive("#$#test-pkg-ping "..b)
+assert(calls==1)
+"##,
+    );
+    eval(
+        &script,
+        Some("a"),
+        r##"
+assert(mcp._receive("#$#: x"))
+assert(received.name=='a"b' and received.body[1]=="  indented" and received.meta[1]=="")
+assert(not received["_data-tag"])
+assert(not mcp.send("test-pkg", "post", {body={"ok","bad\nline"}}))
+assert(#sent==5)
+"##,
+    );
+    eval(
+        &script,
+        Some("b"),
+        r##"
+assert(respond("post", received))
+assert(sent[6][1]=="a" and sent[6][2]:find('#$#test-pkg-post '..a..' body*: "" meta*: "" name: "a\\"b"',1,true))
+local tag = sent[6][2]:match("_data%-tag: (%d+)")
+assert(sent[7][2]=="#$#* "..tag.." body:   indented")
+assert(sent[8][2]=="#$#* "..tag.." meta: ")
+assert(sent[9][2]=="#$#: "..tag)
+"##,
+    );
+    eval(
+        &script,
+        Some("a"),
+        r##"
+connect("1.12")
+assert(not respond("post", received))
+assert(#sent==5)
+_scope.cleanup("a")
+assert(not mcp.version("test-pkg"))
+"##,
+    );
+}
+
+#[test]
+fn mcp_world_packages_and_partial_messages_do_not_survive_cleanup() {
+    let (session, _events) = session();
+    let script = session.lua_script.lock().unwrap();
+    eval(
+        &script,
+        Some("a"),
+        r##"
+mud = setmetatable({}, {__index=mud})
+mud.send_to = function(_, line)
+    if line:find("package: private ", 1, true) then offers = offers + 1 end
+    key = line:match("authentication%-key: (%d+)") or key
+end
+offers = 0
+function handshake()
+    assert(mcp._receive("#$#mcp version: 2.1"))
+    assert(mcp._receive("#$#mcp-negotiate-can "..key.." package: private min-version: 1.0 max-version: 1.0"))
+end
+assert(not mcp._receive("#$#mcp version: 2.10"))
+assert(not mcp.active())
+mcp.register("private", "1.0", "1.0", {[""]=function() invoked = true end})
+handshake()
+assert(offers==1 and mcp.version("private")=="1.0")
+assert(mcp._receive('#$#private '..key..' body*: "" _data-tag: z'))
+assert(mcp._receive('#$#* z undeclared: invalid'))
+assert(mcp._receive('#$#: z'))
+assert(not invoked)
+assert(mcp._receive('#$#private '..key..' body*: "" _data-tag: z'))
+"##,
+    );
+    eval(
+        &script,
+        Some("b"),
+        r##"
+handshake()
+assert(offers==1 and not mcp.version("private") and mcp.active("a"))
+"##,
+    );
+    eval(
+        &script,
+        Some("a"),
+        r##"
+_scope.cleanup("a")
+assert(not mcp.active() and mcp.active("b"))
+handshake()
+assert(not mcp._receive('#$#: z'))
+assert(offers==1 and not mcp.version("private"))
+"##,
+    );
 }

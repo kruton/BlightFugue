@@ -347,6 +347,8 @@ mod tests {
             ("store draft", "widgets#Input stack"),
             ("Ctrl-R", "history#Search with Ctrl-R"),
             ("simpleedit", "widgets#MCP SimpleEdit"),
+            ("mcp", "mcp"),
+            ("mcp.register", "mcp"),
         ] {
             assert_eq!(index.search(query)[0], first, "{query}");
         }

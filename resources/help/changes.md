@@ -25,6 +25,7 @@ Release builds use `~/.config/blightfugue` and `~/.local/share/blightfugue`.
 - Create rules with `/trigger` or `/watch`. Schedule repeated commands
   with `/repeat`, inspect jobs with `/ps` and review pastes with `/paste`.
 - See `/help moo`, `/help inspect` and `/help simpleedit` for MOO tools.
+- Register MCP 2.1 packages in Lua with `mcp.register`. See `/help mcp`.
 - Audio is an optional build feature. See `/help audio`.
 
 The new field layouts replace `blight.status_line` and `blight.status_height`.

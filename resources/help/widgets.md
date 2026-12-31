@@ -363,6 +363,7 @@ inspector in that pane’s world. Drag to copy without activating it.
 ## MCP SimpleEdit
 
 On a server offering MCP 2.1, BlightFugue negotiates SimpleEdit 1.0.
+See `/help mcp` for the Lua API used by this package.
 A server edit request opens a document in its world. Tab to Save and
 press Enter to submit changes, or cancel with Esc. Saving a string
 requires a single line. MOO code receives syntax highlighting.

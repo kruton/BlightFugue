@@ -492,20 +492,35 @@ def exercise_simpleedit(first, second):
         key = response.split()[2]
         package = "dns-org-mud-moo-simpleedit"
         expect_command(first, f"#$#mcp-negotiate-can {key} package: {package} min-version: 1.0 max-version: 1.0")
+        expect_command(first, f"#$#mcp-negotiate-can {key} package: mcp-negotiate min-version: 1.0 max-version: 2.0")
+        expect_command(first, f"#$#mcp-negotiate-can {key} package: test-echo min-version: 1.0 max-version: 1.0")
         expect_command(first, f"#$#mcp-negotiate-end {key}")
+        first.sendall((
+            f"#$#mcp-negotiate-can {key} package: test-echo min-version: 1.0 max-version: 1.0\r\n"
+            f"#$#mcp-negotiate-end {key}\r\n"
+            f'#$#test-echo-ping {key} text: "live test"\r\n'
+            '#$"#$#literal-output\r\n'
+        ).encode())
+        expect_command(first, f'#$#test-echo-pong {key} text: "live test"')
+        wait_for("Received MCP live test")
+        wait_for("#$#literal-output")
+        assert '#$"#$#literal-output' not in tmux("capture-pane", "-p")
+        tmux("send-keys", "-l", "#$#literal-input")
+        tmux("send-keys", "Enter")
+        expect_command(first, '#$"#$#literal-input')
         first.sendall((
             f'#$#{package}-content {key} reference: "#1.test" name: "Server document" '
             'type: moo-code content*: "" _data-tag: abc\r\n'
-            '#$#* abc content:   return 1;\r\n'
+            '#$#* abc content:   return 1;  \r\n'
             '#$#: abc\r\n'
         ).encode())
         wait_for("Server document")
         expect_silence(first, second)
         tmux("send-keys", "x", "C-z", "Enter", "finished", "Tab", "Enter")
         header = replies.readline().decode()
-        assert header.startswith(f'#$#{package}-set {key} reference: "#1.test" type: moo-code '), header
+        assert header.startswith(f'#$#{package}-set {key} content*: "" reference: #1.test type: moo-code '), header
         tag = header.split()[-1]
-        expect_command(first, f"#$#* {tag} content:   return 1;")
+        expect_command(first, f"#$#* {tag} content:   return 1;  ")
         expect_command(first, f"#$#* {tag} content: finished")
         expect_command(first, f"#$#: {tag}")
         expect_silence(first, second)
@@ -647,6 +662,12 @@ if __name__ == "__main__":
     ):
         os.environ["BLIGHTFUGUE_DEBUG_DIR"] = root
         script.write(b"""
+            mcp.register("test-echo", "1.0", "1.0", {
+                ping = function(fields, reply)
+                    blight.output("Received MCP " .. fields.text)
+                    assert(reply("pong", fields))
+                end
+            })
             mud.on_connect(function()
                 history.restore_output(2)
                 history.restore_output(2)

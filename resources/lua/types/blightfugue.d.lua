@@ -1438,6 +1438,45 @@ function SpellcheckLib.suggest(word) end
 spellcheck = {}
 
 --------------------------------------------------------------------------------
+-- mcp -------------------------------------------------------------------------
+--------------------------------------------------------------------------------
+
+---@alias McpFields table<string, string|string[]>
+---@alias McpReply fun(suffix: string, fields?: McpFields): boolean, string?
+---@alias McpHandler fun(fields: McpFields, reply: McpReply)
+---@class McpOptions
+---@field scope? "global"
+---@field world? string
+---@field accept_unadvertised? boolean
+
+---@class McpLib
+mcp = {}
+
+---Register before connecting. Use an empty suffix for the bare package name.
+---@param package string
+---@param min_version string
+---@param max_version string
+---@param handlers table<string, McpHandler>
+---@param options? McpOptions
+function mcp.register(package, min_version, max_version, handlers, options) end
+
+---@param world? string
+---@return boolean
+function mcp.active(world) end
+
+---@param package string
+---@param world? string
+---@return string?
+function mcp.version(package, world) end
+
+---@param package string
+---@param suffix string
+---@param fields? McpFields
+---@param world? string
+---@return boolean, string?
+function mcp.send(package, suffix, fields, world) end
+
+--------------------------------------------------------------------------------
 -- gmcp ------------------------------------------------------------------------
 --------------------------------------------------------------------------------
 

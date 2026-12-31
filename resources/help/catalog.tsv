@@ -53,6 +53,9 @@ trigger#Trigger	Control a single trigger	enable disable id callback	-
 trigger#TriggerGroup	Control several triggers together	group bulk enable disable	-
 timers	Run Lua callbacks on a schedule	alarm interval delay repeated action tick countdown	-
 timers#Creating a Timer	Schedule one or more callbacks	timer.add seconds count world scope	-
+mcp	Register and use MCP 2.1 packages in Lua	mud client protocol moo mcp-negotiate authentication multiline mcp.register mcp.send mcp.version mcp.active	mcp2 mcp-negotiate
+mcp#Register a package	Register MCP handlers and reply in the originating world	mcp.register callbacks negotiation extensions scope mcp-negotiate reply	-
+mcp#Send a message	Send structured fields and multiline text over MCP	mcp.send mcp.version mcp.active data-tag quoted arguments	-
 gmcp	Exchange structured game data via GMCP	generic mud communication protocol telnet modules packages json	-
 gmcp#Complete GMCP example:	Follow a working GMCP script	example register receive send package	-
 msdp	Track server variables with MSDP	mud server data protocol report subscribe values statistics	-
@@ -132,7 +135,7 @@ widgets#Keyboard presets	Choose a keymap or rebind a key	vim emacs bash shortcut
 widgets#Paste review	Preview and pace a multiline paste	bracketed paste confirm delay prefix suffix escape dots	paste
 widgets#MOO code	Edit MOO programs with syntax colors	programming verbs code highlighting syntax editor	moo
 widgets#MOO inspector	Click object references to inspect them	lambda moo properties verbs clickable links object id	inspect
-widgets#MCP SimpleEdit	Edit a document requested by the server	remote editing mcp 2.1 simpleedit save moo-code	mcp simpleedit
+widgets#MCP SimpleEdit	Edit a document requested by the server	remote editing mcp 2.1 simpleedit save moo-code	simpleedit
 widgets#Lua workflow controls	Open tools from Lua	ui.schedule ui.kill ui.compose ui.activity ui.recall helpers	-
 script_example	Try a Lua trigger and alias example	sample script greeting combat beginner tutorial	scripte_example
 tags	Mark and filter output with tags	labels symbols color line groups hide	-

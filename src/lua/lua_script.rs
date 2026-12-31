@@ -262,9 +262,9 @@ fn create_lua_state(builder: LuaScriptBuilder, store: Option<Store>, next_timer_
             "panes.lua",
             "dialogs.lua",
             "play.lua",
-            "simpleedit.lua",
-            "naws.lua",
         );
+        lua_global_resources!(state, globals, "mcp.lua");
+        lua_resources!(state, "mcp-negotiate.lua", "simpleedit.lua", "naws.lua",);
 
         {
             let blight_aud: AnyUserData = globals.get("blight")?;
@@ -886,12 +886,21 @@ impl LuaScript {
         self.exec_lua(&mut || self.state.unset_named_registry_value(INPUT_HANDLER));
     }
 
+    pub(crate) fn mcp_active(&self, world: &str) -> bool {
+        self.state
+            .globals()
+            .get::<mlua::Table>("mcp")
+            .and_then(|mcp| mcp.get::<mlua::Function>("active"))
+            .and_then(|active| active.call::<bool>(world))
+            .unwrap_or(false)
+    }
+
     pub(crate) fn handle_mcp(&self, world: &str, line: &str) -> bool {
         self.with_world(Some(world), || {
             self.state
                 .globals()
-                .get::<mlua::Table>("ui")?
-                .get::<mlua::Function>("_mcp")?
+                .get::<mlua::Table>("mcp")?
+                .get::<mlua::Function>("_receive")?
                 .call::<bool>(line)
         })
         .unwrap_or(false)

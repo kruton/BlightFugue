@@ -139,6 +139,7 @@ impl UserData for Mud {
                 if let Some(table) = options {
                     line.flags.gag = table.get("gag")?;
                     line.flags.skip_log = table.get("skip_log")?;
+                    line.flags.mcp = table.get("mcp")?;
                 }
 
                 let backend: Backend = ctx.named_registry_value(BACKEND)?;
