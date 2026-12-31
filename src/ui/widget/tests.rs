@@ -15,6 +15,20 @@ pub(super) fn sample() -> Arc<Picker> {
 }
 
 #[test]
+fn cursor_tracks_wide_prompt_decorations_without_counting_ansi() {
+    let mut model = Model::new(History::for_tab(1), Options::default());
+    let prefix = "\x1b[31m界\x1b[0ma";
+    model.input = (format!("{prefix}bc"), prefix.chars().count());
+    let mut terminal = ratatui::Terminal::new(TestBackend::new(80, 24)).unwrap();
+    terminal
+        .draw(|frame| {
+            model.draw(frame);
+        })
+        .unwrap();
+    assert_eq!(terminal.get_cursor_position().unwrap(), (5, 23).into());
+}
+
+#[test]
 fn opening_a_picker_moves_focus_without_touching_the_draft() {
     let mut model = Model::new(History::for_tab(1), Options::default());
     model.input = ("draft".into(), 2);

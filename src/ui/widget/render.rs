@@ -81,9 +81,11 @@ fn editor(
     if area.is_empty() {
         return 0;
     }
-    let visible = plain(text);
-    let before = visible.chars().take(pos).collect::<String>();
-    let cursor = before.width();
+    let end = text
+        .char_indices()
+        .nth(pos)
+        .map_or(text.len(), |(offset, _)| offset);
+    let cursor = plain(&text[..end]).width();
     let offset = cursor.saturating_sub(area.width as usize - 1);
     frame.render_widget(
         Paragraph::new(ansi(text))

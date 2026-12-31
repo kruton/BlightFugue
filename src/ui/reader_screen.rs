@@ -260,6 +260,11 @@ impl UserInterface for ReaderScreen {
     // This is fancy logic to make 'tdsr' less noisy
     fn print_prompt_input(&mut self, input: &str, pos: usize) {
         // Reader screens only operate on printable input characters (no term control sequences, e.g. ANSI colour).
+        let end = input
+            .char_indices()
+            .nth(pos)
+            .map_or(input.len(), |(offset, _)| offset);
+        let pos = (&input[..end]).printable_chars().count();
         let sanitized_input = input.printable_chars().collect::<String>();
         let input = sanitized_input.as_str();
         let width = self.width as usize;

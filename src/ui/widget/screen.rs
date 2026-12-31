@@ -227,7 +227,7 @@ impl UserInterface for WidgetScreen {
         let picker = buffer.picker.clone();
         if picker.is_some() || self.model.picker.is_some() {
             self.model.input = if picker.is_some() && super::render::fits_picker(self.size) {
-                (buffer.get_masked_buffer(), buffer.get_pos())
+                (buffer.get_masked_buffer(), buffer.get_masked_pos())
             } else {
                 buffer.display_input()
             };

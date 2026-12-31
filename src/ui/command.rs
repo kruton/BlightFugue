@@ -183,7 +183,7 @@ impl CommandBuffer {
                 0,
             );
         }
-        (self.get_masked_buffer(), self.get_pos())
+        (self.get_masked_buffer(), self.get_masked_pos())
     }
 
     pub(crate) fn cancel_preview(&mut self) {
@@ -272,6 +272,16 @@ impl CommandBuffer {
 
     pub fn get_pos(&self) -> usize {
         self.cursor_pos
+    }
+
+    /// The cursor position expressed in the coordinate space of
+    /// [`Self::get_masked_buffer`].
+    ///
+    /// `get_pos` indexes the raw buffer; use this whenever the masked buffer
+    /// is what gets drawn.
+    pub fn get_masked_pos(&self) -> usize {
+        self.prompt_mask
+            .masked_index(self.cursor_pos, self.buffer.len())
     }
 
     fn submit(&mut self) -> String {
@@ -1002,6 +1012,18 @@ mod command_test {
             false,
         );
         (buffer, rx)
+    }
+
+    #[test]
+    fn displayed_cursor_tracks_prompt_decorations() {
+        let mut buffer = get_command().0;
+        push_string(&mut buffer, "ab");
+        buffer.step_left();
+        let mut mask = super::PromptMask::new();
+        mask.insert(0, "界".into());
+        buffer.set_mask(mask);
+        assert_eq!(buffer.display_input(), ("界ab".to_owned(), 2));
+        assert_eq!(buffer.get_pos(), 1);
     }
 
     #[test]

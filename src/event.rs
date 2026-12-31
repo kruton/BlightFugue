@@ -958,12 +958,12 @@ impl EventHandler {
         buffer.enable_last_command(self.session.setting("last_command", target_world_name));
         {
             let mut script = self.session.lua_script.lock().unwrap();
-            script.set_prompt_content(buffer.get_masked_buffer(), buffer.get_pos());
+            script.set_prompt_content(buffer.get_buffer(), buffer.get_pos());
             script.set_prompt_mask_content(buffer.get_mask());
         }
 
         screen.restore_world(target_world_name, new_history, &prompt, unread_prompt)?;
-        screen.print_prompt_input(&buffer.get_masked_buffer(), buffer.get_pos());
+        screen.print_prompt_input(&buffer.get_masked_buffer(), buffer.get_masked_pos());
 
         Ok(())
     }
@@ -1064,7 +1064,7 @@ impl EventHandler {
                                         target_world.clone(),
                                         Box::new(Event::UserInputBuffer(
                                             draft.get_masked_buffer(),
-                                            draft.get_pos(),
+                                            draft.get_masked_pos(),
                                         )),
                                     ))?;
                                 } else {
@@ -1548,7 +1548,7 @@ impl EventHandler {
                     lua_ctx.set_prompt_mask_content(updated_mask_table);
                     let mut prompt_input = self.session.prompt_input.lock().unwrap();
                     *prompt_input = command_buffer.get_masked_buffer();
-                    screen.print_prompt_input(&prompt_input, command_buffer.get_pos());
+                    screen.print_prompt_input(&prompt_input, command_buffer.get_masked_pos());
                 }
                 Ok(())
             }
@@ -1560,7 +1560,7 @@ impl EventHandler {
                     }
                     let mut prompt_input = self.session.prompt_input.lock().unwrap();
                     *prompt_input = command_buffer.get_masked_buffer();
-                    screen.print_prompt_input(&prompt_input, command_buffer.get_pos());
+                    screen.print_prompt_input(&prompt_input, command_buffer.get_masked_pos());
                 }
                 Ok(())
             }

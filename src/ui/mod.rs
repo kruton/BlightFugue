@@ -22,6 +22,8 @@ mod help_handler;
 pub(crate) use help_handler::HelpIndex;
 pub(crate) mod history;
 mod input;
+mod input_layout;
+mod layout;
 mod reader_screen;
 pub(crate) mod scroll_data;
 mod split_screen;
