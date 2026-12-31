@@ -15,5 +15,5 @@ fn timer_test() {
 
     connection.close();
 
-    assert!(handle.join().is_ok(), "Blightmud didn't exit cleanly");
+    assert!(handle.join().is_ok(), "BlightFugue didn't exit cleanly");
 }

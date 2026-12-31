@@ -1,6 +1,6 @@
 # The core module
 
-This module allows you to interact with core subsystems within Blightmud as
+This module allows you to interact with core subsystems within BlightFugue as
 well as the underlying operating system.
 
 Take note that these functions are here mostly for plugin developers and
@@ -10,7 +10,7 @@ they should not be needed.
 ##
 
 ***core.enable_protocol(proto)***
-Makes Blightmud respond with `IAC DO PROTO` if the server asks for it.  Take
+Makes BlightFugue respond with `IAC DO PROTO` if the server asks for it.  Take
 note that this method is best called before a client actually connects to a mud.
 All servers don't play as nice if the client isn't quick to respond to a `IAC
 WILL PROTO`.
@@ -106,4 +106,4 @@ Returns the stderr output of the executed command
 Returns the current local timestamp in millis from 1970-01-01
 
 ***core.command_line() -> table***
-Returns a list of the command line arguments Blightmud was started with. The first entry is the path that was used to invoke Blightmud itself.
+Returns a list of the command line arguments BlightFugue was started with. The first entry is the path that was used to invoke BlightFugue itself.

@@ -1,6 +1,6 @@
 # Generic MUD Communication Protocol (GMCP)
 
-These methods allow Blightmud to send and receive GMCP data. They are slightly
+These methods allow BlightFugue to send and receive GMCP data. They are slightly
 co-dependent, so a complete example is provided at the end to demonstrate
 how they all work together.
 

@@ -1,6 +1,6 @@
 # The blight module
 
-Exposes methods to print to blightmuds output area and bind keys.
+Exposes methods to print to BlightFugue's output area and bind keys.
 
 ##
 
@@ -51,12 +51,12 @@ Returns true or false depending on if reader mode is enabled or not.
 ##
 
 ***blight.version() -> name, version***
-Returns Blightmud name and version in string format
+Returns BlightFugue name and version in string format
 
 ##
 
 ***blight.config_dir() -> Path***
-Returns blightmuds config directory path on the current system
+Returns BlightFugue's config directory path on the current system
 
 ##
 
@@ -80,7 +80,7 @@ blight.history_capacity(5000)
 ##
 
 ***blight.data_dir() -> Path***
-Returns blightmuds data directory path on the current system
+Returns BlightFugue's data directory path on the current system
 
 ##
 
@@ -125,7 +125,7 @@ Searches for a string forward from current position
 ##
 
 ***blight.on_complete(callback: function(input: string) -> [string], lock | nil)***
-Allows users to insert custom tab completion logic into Blightmud
+Allows users to insert custom tab completion logic into BlightFugue
 
 - `callback`    The function that gets called on a `complete` event. 
 
@@ -141,7 +141,7 @@ The callback function may also return a boolean value 'lock'. If true any
 subsequent completion functions will be omitted. This defaults to false.
 
 You may register multiple completion callbacks, the execution order of these is
-undefined however the default completion inside Blightmud will always be
+undefined however the default completion inside BlightFugue will always be
 executed after custom completion functions.
 
 All completions from custom functions and default completions will be
@@ -212,12 +212,12 @@ Clears all active tag filters, including the reverse flag.
 ##
 
 ***blight.quit()***
-Exit Blightmud
+Exit BlightFugue
 
 ##
 
 ***blight.on_quit(callback)***
-Registers a function to be called when blightmud exits
+Registers a function to be called when blightfugue exits
 
 - `callback`    The function to be called
 

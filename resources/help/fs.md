@@ -19,7 +19,7 @@ occured. If something happens with a file you will get an event.
 The monitor has a standard de-bounce of 5 seconds. This means that repeated
 writes to the same file within 5 seconds will only trigger one `write` event.
 
-It also means that Blightmud will be notified of a write 5 seconds after the
+It also means that BlightFugue will be notified of a write 5 seconds after the
 first write event.
 
 ## The FSEvent object

@@ -1,6 +1,6 @@
 # Regular expressions
 
-Blightmuds lua script offers access to powerful regular expressions. These can
+BlightFugue's lua script offers access to powerful regular expressions. These can
 be created and used to match and replace content in strings.
 
 ##

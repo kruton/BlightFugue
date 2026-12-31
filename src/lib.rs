@@ -41,17 +41,17 @@ use model::{Connection, Settings, CONFIRM_QUIT, LOGGING_ENABLED, SAVE_HISTORY};
 use net::check_latest_version;
 
 pub const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), env!("GIT_DESCRIBE"));
-pub const PROJECT_NAME: &str = env!("CARGO_PKG_NAME");
+pub const PROJECT_NAME: &str = "BlightFugue";
 
 #[cfg(all(not(test), not(debug_assertions)))]
-const XDG_DATA_DIR: &str = "~/.local/share/blightmud";
+const XDG_DATA_DIR: &str = "~/.local/share/blightfugue";
 
 #[cfg(all(not(test), not(debug_assertions)))]
-const XDG_CONFIG_DIR: &str = "~/.config/blightmud";
+const XDG_CONFIG_DIR: &str = "~/.config/blightfugue";
 
 #[cfg(all(not(test), debug_assertions))]
 fn debug_dir() -> PathBuf {
-    std::env::var_os("BLIGHTMUD_DEBUG_DIR")
+    std::env::var_os("BLIGHTFUGUE_DEBUG_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".run"))
 }
@@ -60,12 +60,7 @@ lazy_static! {
     pub static ref DATA_DIR: PathBuf = {
         #[cfg(all(not(test), not(debug_assertions)))]
         {
-            let data_dir = if cfg!(target_os = "macos") && MACOS_DEPRECATED_DIR.exists() {
-                MACOS_DEPRECATED_DIR.to_path_buf()
-            } else {
-                PathBuf::from(expand_tilde(XDG_DATA_DIR).as_ref())
-            };
-
+            let data_dir = PathBuf::from(expand_tilde(XDG_DATA_DIR).as_ref());
             let _ = std::fs::create_dir_all(&data_dir);
             data_dir
         }
@@ -81,12 +76,7 @@ lazy_static! {
     pub static ref CONFIG_DIR: PathBuf = {
         #[cfg(all(not(test), not(debug_assertions)))]
         {
-            let config_dir = if cfg!(target_os = "macos") && MACOS_DEPRECATED_DIR.exists() {
-                MACOS_DEPRECATED_DIR.to_path_buf()
-            } else {
-                PathBuf::from(expand_tilde(XDG_CONFIG_DIR).as_ref())
-            };
-
+            let config_dir = PathBuf::from(expand_tilde(XDG_CONFIG_DIR).as_ref());
             let _ = std::fs::create_dir_all(&config_dir);
             config_dir
         }
@@ -99,8 +89,6 @@ lazy_static! {
         #[cfg(all(not(test), debug_assertions))]
         debug_dir().join("config")
     };
-    pub static ref MACOS_DEPRECATED_DIR: PathBuf =
-        PathBuf::from(expand_tilde("~/Library/Application Support/blightmud").as_ref());
 }
 
 fn start_logging(log_level: log::LevelFilter, verbose: bool) -> std::io::Result<()> {
@@ -297,22 +285,6 @@ fn run(main_thread_read: Receiver<Event>, mut session: Session, rt: RuntimeConfi
 
     if cfg!(not(debug_assertions)) {
         migrate_v2_settings_and_servers(session.main_writer.clone());
-    }
-
-    #[cfg(all(not(debug_assertions), target_os = "macos"))]
-    {
-        if MACOS_DEPRECATED_DIR.exists() {
-            let msg = r#"~/Library/Application Support/blightmud will be removed in a future release.
-Please move your Lua scripts to ~/.config/blightmud
-Please move your data/config/log dirs to ~/.local/share/blightmud
-For more info: https://github.com/LiquidityC/Blightmud/issues/173"#;
-            for line in msg.lines() {
-                session
-                    .main_writer
-                    .send(Event::Error(line.to_string()))
-                    .unwrap();
-            }
-        }
     }
 
     handle_config(&session.main_writer, &rt);

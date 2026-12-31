@@ -58,6 +58,6 @@ Removes all timers
 
 Will execute the provided callback every 100ms. The callback may take one
 argument which will be the amount of milliseconds that have passed since
-Blightmud was started.
+BlightFugue was started.
 
 - `callback` The callback function

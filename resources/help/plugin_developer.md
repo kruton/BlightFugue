@@ -11,15 +11,15 @@ Beyond the `main.lua` requirement you may create folders and files as you see
 fit.
 
 ## Aliases, Triggers etc.
-Your plugin can create anything a regular blightmud script can create.
+Your plugin can create anything a regular blightfugue script can create.
 Everything it does create will be available and seen by the user (eg. Through
 `/aliases` or `/triggers`). This might change in the future but for now that's
 how it works.
 
 ## Help file
-If a user types `/help <plugin-name>` Blightmud will attempt to render the
+If a user types `/help <plugin-name>` BlightFugue will attempt to render the
 `README.md` file in your plugin repository. So try to keep this file
-instructive for Blightmud users. Start with a short sentence describing
+instructive for BlightFugue users. Start with a short sentence describing
 what your plugin does. The search window uses the first line of prose
 as the description. Give each section a unique `## Heading` and a
 short introduction so users can find and open it directly.
@@ -28,6 +28,6 @@ short introduction so users can find and open it directly.
 Make your plugin available in a git repository. There are numerous options for
 this so I don't think it needs further explanation.
 
-Blightmud will always update (git pull) from the `master` or `main` branch. So
+BlightFugue will always update (git pull) from the `master` or `main` branch. So
 making one of these your 'stable' branch and handling development on another
 branch is a good tip.

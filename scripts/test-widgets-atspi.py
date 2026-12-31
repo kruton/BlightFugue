@@ -47,7 +47,7 @@ def exercise():
     os.chdir(Path(__file__).resolve().parents[1])
     helpers = runpy.run_path("scripts/test-worlds.py")
     tmux, wait_for = helpers["tmux"], helpers["wait_for"]
-    binary = Path(os.environ.get("CARGO_TARGET_DIR", "target")) / "debug/blightmud"
+    binary = Path(os.environ.get("CARGO_TARGET_DIR", "target")) / "debug/blightfugue"
     tmux("new-session", "-d", "-x", "100", "-y", "28", str(binary), "--no-update-check")
     try:
         wait_for(" (no world) ")
@@ -97,12 +97,12 @@ def exercise():
 
 
 if __name__ == "__main__":
-    if os.environ.get("BLIGHTMUD_PRIVATE_BUS") == "1":
+    if os.environ.get("BLIGHTFUGUE_PRIVATE_BUS") == "1":
         with tempfile.TemporaryDirectory() as root:
-            os.environ["BLIGHTMUD_DEBUG_DIR"] = root
+            os.environ["BLIGHTFUGUE_DEBUG_DIR"] = root
             exercise()
     else:
-        env = dict(os.environ, GSETTINGS_BACKEND="memory", BLIGHTMUD_PRIVATE_BUS="1")
+        env = dict(os.environ, GSETTINGS_BACKEND="memory", BLIGHTFUGUE_PRIVATE_BUS="1")
         for key in ("DISPLAY", "WAYLAND_DISPLAY", "AT_SPI_BUS_ADDRESS"):
             env.pop(key, None)
         subprocess.run([

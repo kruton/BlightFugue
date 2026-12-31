@@ -1,11 +1,11 @@
 # Text to Speech
 
-Blightmud has built in support for Text-to-speech (TTS).
+BlightFugue has built in support for Text-to-speech (TTS).
 
 You can enable TTS using `/tts on|off` or by providing the flag `--tts` on the commandline.
 This will make everything printed spoken through TTS.
 
-Make sure you disable your screen reader before you do this as blightmud and your screen
+Make sure you disable your screen reader before you do this as blightfugue and your screen
 reader software sharing the same speech dispatcher isn't always a match made
 in heaven.
 
@@ -21,14 +21,14 @@ you can interact with it through lua.
 ## Settings
 
 Any of the various settings included in tts will be persisted between
-blightmud restarts so you only need to configure this once.
+blightfugue restarts so you only need to configure this once.
 
 ## Functions
 
 ***tts.is_available() -> bool***
 Returns true if TTS feature is available otherwise false.
 
-This function is the only function that will be available when Blightmud is
+This function is the only function that will be available when BlightFugue is
 compiled without TTS support in which case it will always return false.
 
 ##

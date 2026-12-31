@@ -1,6 +1,6 @@
 # Tabs
 
-Blightmud's tabs feature lets a Lua script create named, independently
+BlightFugue's tabs feature lets a Lua script create named, independently
 scrollable output buffers and bind keys to switch between them — typically
 to give a "chat-only" or "combat-only" view while still keeping the full
 unfiltered scrollback on the implicit `main` tab.
@@ -191,11 +191,11 @@ blight.set_tab_indicator_position("row")
 ## Tab indicator row
 
 When two or more tabs exist (i.e. you've called `blight.create_tab` at
-least once), Blightmud renders a tab indicator on a dedicated row at the
+least once), BlightFugue renders a tab indicator on a dedicated row at the
 top of the screen. With shortcut hints set on each tab:
 
 ```
-═══ Blightmud ══ [F1 - main] │ (F2 - chat·3) │ (F3 - combat) ═════
+═══ BlightFugue ══ [F1 - main] │ (F2 - chat·3) │ (F3 - combat) ═════
 ═ host:port [tags] ════════════════════════════════════════════════
 ... output area ...
 ```
@@ -206,7 +206,7 @@ Without shortcut hints, the same indicator falls back to
 - Active tab: bracketed in bold light-green (`[main]`).
 - Non-active tab with unread: yellow parens with `·N` count (`(chat·3)`).
 - Non-active tab with no unread: dim parens (`(combat)`).
-- Brand prefix (`═══ Blightmud ══`): bold white on a green `═` rule.
+- Brand prefix (`═══ BlightFugue ══`): bold white on a green `═` rule.
   Configurable — set `tab_indicator_brand` to `false` to drop it.
 
 The indicator updates live: switching tabs moves the highlight, and new
@@ -217,7 +217,7 @@ Three related settings shape the row:
 - `tab_indicator_visible` (default `true`) — hide the indicator entirely,
   reclaiming the row for output.
 - `tab_indicator_brand`   (default `true`) — when `false`, the row drops
-  the `═══ Blightmud ══` prefix and starts with a short `═══` rule before
+  the `═══ BlightFugue ══` prefix and starts with a short `═══` rule before
   the tab list:
   ```
   ═══ [main] │ (chat·3) │ (combat) ═══════════════════════════════════
@@ -240,7 +240,7 @@ Three related settings shape the row:
 ```
 
 When only the implicit `main` tab exists (no `create_tab` calls have run),
-the indicator is hidden automatically — layout matches stock Blightmud.
+the indicator is hidden automatically — layout matches stock BlightFugue.
 
 ## Behavior notes
 
@@ -317,7 +317,7 @@ end
 
 ## Feature detection
 
-To write a script that works on Blightmud builds with AND without tabs,
+To write a script that works on BlightFugue builds with AND without tabs,
 guard the calls with a presence check:
 
 ```lua

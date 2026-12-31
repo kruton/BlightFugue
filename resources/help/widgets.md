@@ -47,7 +47,7 @@ Use `/set mouse_enabled on` if your saved settings disable mouse capture.
 - Drag with the left button to highlight visible text. Release to copy
   the selection to the terminal clipboard. A drag never activates a row.
 
-Blightmud sends plain text using OSC 52. Your terminal and any multiplexer
+BlightFugue sends plain text using OSC 52. Your terminal and any multiplexer
 must allow clipboard writes. If copying is blocked, use your terminal's
 selection modifier (often Shift) or `/set mouse_enabled off`.
 
@@ -201,7 +201,7 @@ side by side and wraps on narrow terminals.
 
 A protocol adapter can keep a table of windows by world and dialog ID,
 map incoming data to these constructors, and translate events to replies.
-Blightmud does not negotiate a GUI protocol or evaluate server-supplied code
+BlightFugue does not negotiate a GUI protocol or evaluate server-supplied code
 through this API.
 
 ## Lua lists
@@ -362,7 +362,7 @@ inspector in that pane’s world. Drag to copy without activating it.
 
 ## MCP SimpleEdit
 
-On a server offering MCP 2.1, Blightmud negotiates SimpleEdit 1.0.
+On a server offering MCP 2.1, BlightFugue negotiates SimpleEdit 1.0.
 A server edit request opens a document in its world. Tab to Save and
 press Enter to submit changes, or cancel with Esc. Saving a string
 requires a single line. MOO code receives syntax highlighting.

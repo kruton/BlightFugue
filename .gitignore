@@ -7,7 +7,5 @@
 /.vscode
 /.idea
 *.bak
-/scripts/blightmud-pkg
-/scripts/homebrew-blightmud
 /result
 /.direnv

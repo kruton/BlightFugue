@@ -3,7 +3,7 @@ help	Browse the manual and find commands	documentation index topics reference in
 help#First connection	Connect to a game and switch worlds	beginner first login server hostname port disconnect	-
 help#Find a feature	Choose a guide by task	features overview directory shortcuts	-
 help#Scripting reference	Find Lua modules by purpose	api modules developer reference automation	-
-welcome	Get started with Blightmud	start beginner introduction home version	-
+welcome	Get started with BlightFugue	start beginner introduction home version	-
 welcome#Changes	Find the latest release notes	updates release changes	-
 welcome#Getting started?	Open your first connection	tutorial getting started first mud	-
 changes	Review releases and breaking changes	changelog upgrade migration compatibility	-
@@ -69,7 +69,7 @@ audio#Playback options	Loop music or adjust volume	amplify louder quieter gain r
 log	Control session logging from Lua	transcript log.start log.stop recording	-
 log#Previous output	Request log history from Lua	log.restore_output previous lines reconnect	-
 config_scripts	Run Lua configuration at startup	autoload init startup file path config directory automatic scripts	-
-scripting	Learn to automate Blightmud with Lua	programming macros beginner scripts api tutorial	lua load
+scripting	Learn to automate BlightFugue with Lua	programming macros beginner scripts api tutorial	lua load
 scripting#The following categories of methods exist:	Libraries	modules functions scripting reference	-
 scripting#IDE / Editor support (LuaLS)	Set up Lua types	language server autocomplete lsp ide vscode annotations	-
 settings	View and change client preferences	configuration settings.ron options switches toggles defaults	set

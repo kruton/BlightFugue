@@ -2,12 +2,13 @@
 members = ["crates/pulldown-cmark-blightmud"]
 
 [package]
-name = "blightmud"
+name = "blightfugue"
 version = "0.0.0" # Placeholder. Will be overridden in build.rs from git tags if available
-description = "A terminal mud-client"
+description = "BlightFugue, a multi-world terminal MUD and MOO client forked from Blightmud"
+repository = "https://github.com/kruton/BlightFugue"
 readme = "README.md"
 license = "GPL3"
-authors = ["Linus Probert"]
+authors = ["Kenny Root", "Linus Probert"]
 edition = "2021"
 build = "build.rs"
 
@@ -82,16 +83,16 @@ opt-level = 3
 
 [package.metadata.deb]
 assets = [
-    ["target/release/blightmud", "usr/bin/blightmud", "755"],
-    ["resources/lua/types/blightmud.d.lua", "usr/share/blightmud/lua/types/blightmud.d.lua", "644"],
-    ["resources/lua/types/luarc.json", "usr/share/blightmud/luarc.json", "644"],
+    ["target/release/blightfugue", "usr/bin/blightfugue", "755"],
+    ["resources/lua/types/blightfugue.d.lua", "usr/share/blightfugue/lua/types/blightfugue.d.lua", "644"],
+    ["resources/lua/types/luarc.json", "usr/share/blightfugue/luarc.json", "644"],
 ]
 
 [package.metadata.rpm]
-package = "blightmud"
+package = "blightfugue"
 
 [package.metadata.rpm.cargo]
 buildflags = ["--release", "--features", "audio"]
 
 [package.metadata.rpm.targets]
-blightmud = { path = "/usr/bin/blightmud" }
+blightfugue = { path = "/usr/bin/blightfugue" }

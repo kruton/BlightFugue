@@ -1,17 +1,18 @@
 # Welcome
 
-**Blightmud $VERSION**
+**BlightFugue $VERSION**
 
-Created by: Linus Probert
+BlightFugue is a fork of Blightmud by Linus Probert and contributors.
+It brings TinyFugue-style world switching and scripting to the terminal.
 
-Visit [https://github.com/Blightmud/blightmud]() for latest information, bug reports and source code.
+[Source and feedback](https://github.com/kruton/BlightFugue) · [Upstream Blightmud](https://github.com/Blightmud/Blightmud)
 
 ## Changes
 
-See `/help changes` to see what has changed in the latest major release.
+See `/help changes` for release notes and migration tips.
 
 ## Getting started?
 
-- Type `/connect <host> <port>` to connect to a mud
-- Type `/help` to search the manual or `/help help` to read the index
-- Try `/help worlds` to connect to several servers and `/help changes` for migration notes
+- Type `/connect <host> <port>` to connect to a MUD.
+- Type `/help` to search the manual or `/help help` to read the index.
+- Try `/help worlds` to connect to several servers.

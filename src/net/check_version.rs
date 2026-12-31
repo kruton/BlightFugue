@@ -14,8 +14,8 @@ use serde::Deserialize;
 /// information.
 ///
 /// [^1]: <https://docs.github.com/en/rest/releases/releases?apiVersion=2022-11-28#get-the-latest-release>
-const BLIGHTMUD_RELEASES_API_URL: &str =
-    "https://api.github.com/repos/blightmud/blightmud/releases/latest";
+const BLIGHTFUGUE_RELEASES_API_URL: &str =
+    "https://api.github.com/repos/kruton/BlightFugue/releases/latest";
 
 #[derive(Deserialize)]
 struct LatestVersionInfo {
@@ -41,7 +41,7 @@ impl Fetcher {
             .default_headers(header::HeaderMap::from_iter(vec![(
                 header::USER_AGENT,
                 // safety: only errors on non-printable characters.
-                header::HeaderValue::from_str(&format!("Blightmud/{}", VERSION)).unwrap(),
+                header::HeaderValue::from_str(&format!("BlightFugue/{}", VERSION)).unwrap(),
             )]))
             .build()
             // safety: errors if TLS backend cannot be initialized, or the resolver cannot load
@@ -53,11 +53,16 @@ impl Fetcher {
 
 impl FetchVersionInformation for Fetcher {
     fn fetch(&self) -> Option<LatestVersionInfo> {
-        // make a best-effort GET request to find the latest Blightmud release information from
+        // make a best-effort GET request to find the latest BlightFugue release information from
         // the GitHub API. If errors are encountered, return None.
         self.client
             // safety: only errors on URL parse and we use a known good URL at all times.
-            .execute(self.client.get(BLIGHTMUD_RELEASES_API_URL).build().unwrap())
+            .execute(
+                self.client
+                    .get(BLIGHTFUGUE_RELEASES_API_URL)
+                    .build()
+                    .unwrap(),
+            )
             .ok()
             .and_then(|resp| resp.json::<LatestVersionInfo>().ok())
     }
@@ -73,7 +78,7 @@ fn run(writer: Sender<Event>, current: impl AsRef<str>, fetcher: &dyn FetchVersi
             let (new, url) = (latest.version, latest.url);
             for msg in [
                 format!(
-                    "There is a newer version of Blightmud available. (current: {current}, new: {new})",
+                    "There is a newer version of BlightFugue available. (current: {current}, new: {new})",
                 ),
                 format!("Visit {url} to upgrade to latest version"),
             ] {
@@ -117,7 +122,7 @@ mod test_version_diff {
         assert_eq!(
             reader.try_recv().unwrap(),
             Event::Info(
-                "There is a newer version of Blightmud available. (current: v1.0.0, new: v10.0.0)"
+                "There is a newer version of BlightFugue available. (current: v1.0.0, new: v10.0.0)"
                     .to_string()
             )
         );

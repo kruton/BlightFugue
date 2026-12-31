@@ -1,6 +1,6 @@
 # Settings
 
-There are a number of settings that can be controlled in blightmud.
+There are a number of settings that can be controlled in blightfugue.
 Settings are stored in `$CONFIGDIR/settings.ron` and can be either edited by
 hand or toggled using `/set`. Changing some settings require a restart.
 
@@ -45,7 +45,7 @@ Available settings are:
 - `save_history`        Save your last 100 commands to disk.
 - `command_search`      Makes command history context aware (See info below for details).
 - `smart_history`       Enable smart command history (See info below for details).
-- `confirm_quit`        Ask for confirmation before quitting Blightmud when pressing `ctrl-c`.
+- `confirm_quit`        Ask for confirmation before quitting BlightFugue when pressing `ctrl-c`.
 - `scroll_split`        Split screen when scrolling.
 - `scroll_lock`         Set scroll position at start of text when showing long help files.
 - `tts_enabled`         Enable tts (only if compiled with TTS).
@@ -58,7 +58,7 @@ Available settings are:
 - `hide_topbar`         Toggles the topbar. To customise the content, see `/help top_area`.
 - `tab_indicator_visible` Show the tab indicator at the top when 2+ tabs are configured. See `/help tabs`.
 - `tab_indicator_brand`   When `true` (default), the dedicated tab indicator row is prefixed
-                          with `═══ Blightmud ══`. Ignored when `tab_indicator_inline=true`.
+                          with `═══ BlightFugue ══`. Ignored when `tab_indicator_inline=true`.
 - `tab_indicator_inline`  When `true`, tabs render alongside the `host:port [tags]` topbar
                           on a single row instead of occupying their own row at the top.
                           Default `false`. The Lua wrapper `blight.set_tab_indicator_position(\"inline\"|\"row\")`

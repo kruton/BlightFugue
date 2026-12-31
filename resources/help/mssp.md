@@ -1,6 +1,6 @@
 # MSSP
 
-Blightmud will negotiate MSSP information when provided by the server. You can
+BlightFugue will negotiate MSSP information when provided by the server. You can
 read more about this protocol here:
 [https://mudhalla.net/tintin/protocols/mssp/](https://mudhalla.net/tintin/protocols/mssp/)
 

@@ -15,7 +15,7 @@ pub struct TabOpts {
     /// Optional keyboard-shortcut hint rendered in the tab indicator. When
     /// `Some("F2")`, the tab is shown as `[F2 - chat]` (active) or
     /// `(F2 - chat·3)` (inactive with unread). This is a *display* hint
-    /// only — Blightmud does not bind the key for you. Use `blight.bind`
+    /// only — BlightFugue does not bind the key for you. Use `blight.bind`
     /// in tandem (see `/help tabs`).
     pub shortcut: Option<String>,
     /// When `true`, lines that match THIS tab's filter are NOT mirrored to

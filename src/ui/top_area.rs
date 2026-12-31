@@ -24,14 +24,14 @@ pub enum TopPrefixStyle {
     /// bar character on each side (e.g. `═══ {text} ═══`).
     Plain,
     /// Bold light-white text framed by green bar segments (e.g. the
-    /// `═══ Blightmud ══` brand badge).
+    /// `═══ BlightFugue ══` brand badge).
     Brand,
 }
 
 /// Optional decorative leader on a row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TopPrefix {
-    /// Visible label text (no styling). Typically `" Blightmud "`.
+    /// Visible label text (no styling). Typically `" BlightFugue "`.
     pub text: String,
     pub style: TopPrefixStyle,
 }
@@ -120,7 +120,7 @@ impl TopArea {
                     name: row_names::TAB_INDICATOR.to_string(),
                     bar_char: '═',
                     prefix: Some(TopPrefix {
-                        text: " Blightmud ".to_string(),
+                        text: " BlightFugue ".to_string(),
                         style: TopPrefixStyle::Brand,
                     }),
                     body: TopRowBody::TabIndicator,
@@ -652,7 +652,7 @@ mod tests {
             name: row_names::TAB_INDICATOR.to_string(),
             bar_char: '═',
             prefix: Some(TopPrefix {
-                text: " Blightmud ".to_string(),
+                text: " BlightFugue ".to_string(),
                 style: TopPrefixStyle::Brand,
             }),
             body: TopRowBody::TabIndicator,
@@ -676,7 +676,7 @@ mod tests {
             },
         ];
         let out = render_to_string(&row, &ctx(60, None, &tags, &tabs));
-        assert!(out.contains("Blightmud"));
+        assert!(out.contains("BlightFugue"));
         assert!(out.contains("[main]"));
         assert!(out.contains("(chat·3)"));
         assert_eq!(out.chars().count(), 60);
@@ -918,7 +918,7 @@ mod tests {
             .as_str()
             .printable_chars()
             .collect::<String>();
-        assert!(printable.contains("Blightmud"));
+        assert!(printable.contains("BlightFugue"));
         assert!(printable.contains("[main]"));
         assert!(printable.contains("(F2 - chat·2)"));
     }

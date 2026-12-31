@@ -17,34 +17,10 @@ pub fn register_panic_hook(headless: bool) {
         }
 
         println!("\x1b[31m");
-        r#"
-        Blightmud crashed !!!
-
-        Well this is embarrassing... I guess no software is flawless
-
-        Since this is an open source project that values your privacy as a user we don't collect or
-        automatically submit any information anywhere. It would however be a great help if you took
-        a minute to submit a bug report on github.
-
-        [URL]: https://github.com/blightmud/blightmud/issues"#
-            .to_string()
-            .lines()
-            .for_each(|line| print!("{line}\r\n"));
-
-        print!("        [CRASH_LOG]: {file_path}\r\n");
-        print!("        [ERROR]: {panic_info}\r\n");
-
-        r#"
-        If available, please attach the created crash log to the issue.  Then we'll get around to
-        fixing your problem as fast as we can.
-
-        Br,
-        Linus Probert and all the contributors
-        "#
-        .to_string()
-        .lines()
-        .for_each(|line| print!("{line}\r\n"));
-
+        print!("BlightFugue crashed. No report was sent.\r\n");
+        print!("Review the crash log for private data before sharing.\r\n");
+        print!("Project: https://github.com/kruton/BlightFugue\r\n");
+        print!("Crash log: {file_path}\r\nError: {panic_info}\r\n");
         println!("\x1b[0m");
         std::process::exit(1);
     }));

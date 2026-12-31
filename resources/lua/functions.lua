@@ -7,7 +7,7 @@ function bytes_to_string(bytes)
     return table.concat(chars)
 end
 
--- Make Lua's `print()` write to Blightmud's output buffer.
+-- Make Lua's `print()` write to BlightFugue's output buffer.
 function _G.print(...)
     local strings = {}
     for _, v in ipairs({ ... }) do

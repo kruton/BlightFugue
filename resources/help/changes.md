@@ -1,11 +1,15 @@
 # Changes
 
 This file lists some of the things that are new between the versions of
-Blightmud. It doesn't list all new features but will always list breaking
+BlightFugue and upstream Blightmud. It doesn't list all new features but will always list breaking
 changes where you might need to take action.
 
 ---
 ## Unreleased
+
+BlightFugue is a fork of [Blightmud](https://github.com/Blightmud/Blightmud).
+The executable is `blightfugue`. The Lua API retains the `blight` module.
+Release builds use `~/.config/blightfugue` and `~/.local/share/blightfugue`.
 
 - Manage multiple connections with `/world`, `/fg` and `/send`. Drafts,
   tabs, protocol state and logs belong to each world. Check `/help context`

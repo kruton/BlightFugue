@@ -1,80 +1,51 @@
-![Rust](https://github.com/Blightmud/Blightmud/workflows/Test%20&%20Build/badge.svg)
-![GitHub commits since latest release (by SemVer)](https://img.shields.io/github/commits-since/blightmud/blightmud/latest?sort=semver)
-![GitHub issues by-label](https://img.shields.io/github/issues-raw/blightmud/blightmud/bug)
-[![dependency status](https://deps.rs/repo/github/blightmud/blightmud/status.svg)](https://deps.rs/repo/github/blightmud/blightmud)
-![Security audit](https://github.com/Blightmud/blightmud/workflows/Security%20audit/badge.svg)
-[![Coverage Status](https://coveralls.io/repos/github/Blightmud/Blightmud/badge.svg?branch=dev)](https://coveralls.io/github/Blightmud/Blightmud?branch=dev)
-[![Discord](https://img.shields.io/discord/712214526463836191?label=Discord)](https://discord.gg/qnxgUC5)
+# BlightFugue
 
-<p align="center">
-  <img width="300" height="300" src="resources/images/logo.png">
-</p>
+BlightFugue is a fork of [Blightmud](https://github.com/Blightmud/Blightmud),
+the Rust terminal MUD client created by Linus Probert and its contributors.
+It takes inspiration from [TinyFugue](https://tinyfugue.sourceforge.net/)
+for playing and programming across multiple MUDs and MOOs in one terminal.
 
-# Blightmud  : A mud client for the terminal
-
-Blightmud has been a passion project of mine for some time. A big user of the
-old but great [tinyfugue](http://tinyfugue.sourceforge.net/) I always wanted to
-create my own similar mud client. Even though I don't play much muds these
-days.
-
-## The name?
-
-The client is written in rust. Some navigating throught the thesaurus brought
-me to the word **blight** and here we are.
-
-## Features
-
-- Completely terminal based (mac and linux)
-- Telnet:
-  - TLS
-  - GMCP
-  - MSDP
-  - MCCP2 (compress2)
-  - NAWS
-  - TTYPE
-  - TELNET CHARSET
-  - MSSP
-- Lua scripting:
-  - Output and sending
-  - Aliases
-  - Triggers
-  - Timers
-  - [Configurable status fields](resources/help/status.md) with styling and accessibility metadata
-  - Persistent storage
-  - Session storage
-  - Keybindings
-  - Audio playback (music/ambiance and sound effects)
-  - Text-To-Speech
-  - Mouse scrolling
-  - Plugins
-  - Sockets (TCP connecting and sending only)
-  - Spellchecking
-- Low resource and fast
-- In client help and manuals
-- Native Text-To-Speech functionality (optional compile)
-- Text searching
-- Tab completion
-- Split view when scrolling
-- Screen reader friendly mode
-- Default [Ratatui screen](resources/help/widgets.md) with searchable lists, progress bars and experimental Linux AT-SPI support. Use `/set widget_mode off` for split mode.
-
-## Demo
-
-![screenshot](resources/images/demo.gif)
+- Keep [multiple worlds](resources/help/worlds.md) connected with separate
+  drafts, histories, scripts and logs. Arrange them in nested panes.
+- Press Ctrl-R to search commands, Alt-R to search output and Alt-A to
+  see unread activity across worlds.
+- Edit multiline commands and MOO code, including MCP SimpleEdit documents.
+- Customize [status fields](resources/help/status.md), key bindings and
+  [dialogs](resources/help/widgets.md) in Lua.
+- Type `/help` to search the built-in manual and plugin documentation.
 
 ## Installation
 
-- **Ubuntu/Debian**      : Deb packages can be found on the releases page
-- **Archlinux/Manjaro**  : Packages are available on [AUR](https://aur.archlinux.org/packages/?O=0&K=blightmud)
-- **NixOS/Nix**          : Packages are available in [NixPkgs](https://search.nixos.org/packages?channel=unstable&from=0&size=50&sort=relevance&type=packages&query=blightmud), or from our [Flake](flake.nix)
-- **Mac/Homebrew**       : We have a homebrew tap `brew tap Blightmud/blightmud` (Apple Silicon / ARM64; if you're on Intel (x86_64) compiling is the best option)
-- **Cargo**              : If you have rust installed just run `cargo install --git https://github.com/blightmud/blightmud blightmud` from your favourite terminal.
-- **Other/Alternative**  : Download source and run `cargo install --path .` from the project root
-- **Windows**            : No native windows support but Blightmud runs fine under WSL
+From a checkout of this repository, install the client with Rust and Cargo.
+
+```sh
+cargo install --locked --path .
+blightfugue
+```
+
+See [Compiling](#compiling) for dependencies, optional features and Nix.
+The default build works without ALSA. Linux and macOS are supported.
+On Windows, use WSL.
+
+## Moving from Blightmud
+
+Release builds use `~/.config/blightfugue` for settings and scripts and
+`~/.local/share/blightfugue` for data, plugins and logs. To carry over an
+existing profile, close both clients and copy the two Blightmud directories
+once before starting BlightFugue. These commands skip existing destinations.
+
+```sh
+test -e ~/.config/blightfugue || cp -a ~/.config/blightmud ~/.config/blightfugue
+test -e ~/.local/share/blightfugue || cp -a ~/.local/share/blightmud ~/.local/share/blightfugue
+```
+
+The Lua module is still named `blight`. Review hardcoded paths in your
+scripts and see [migration notes](resources/help/changes.md) for API changes.
+Debug builds use `.run/` in the checkout by default.
 
 ## Usage
 
-The following command line options are available when running Blightmud from a terminal:
+The following command line options are available when running BlightFugue from a terminal:
 
 | Option | Description |
 |--------|-------------|
@@ -86,12 +57,12 @@ The following command line options are available when running Blightmud from a t
 | `-w`, `--world <WORLD>` | Connect to a predefined world |
 | `-r`, `--reader-mode` | Force screen reader friendly mode |
 | `-V`, `--verbose` | Enable verbose logging |
-| `--no-update-check` | Skip checking for new Blightmud versions at startup |
+| `--no-update-check` | Skip checking for new BlightFugue versions at startup |
 | `--codec <CODEC>` | Specify the codec to use for the MUD (eg. `UTF8`) |
 | `-v`, `--version` | Print version information and exit |
 | `-h`, `--help` | Print the help menu and exit |
 
-The authoritative list for your build is always available by running `blightmud --help`, and the same reference is available in-client via `/help command_line`.
+The authoritative list for your build is always available by running `blightfugue --help`, and the same reference is available in-client via `/help command_line`.
 
 ## Multiple worlds
 
@@ -101,7 +72,7 @@ or `/help worlds` for commands and Lua callback context.
 
 After `cargo build`, run `python3 scripts/test-worlds.py` with tmux installed to check
 switching, draft restoration, picker navigation, and output routing against two local servers.
-The test uses a temporary profile via `BLIGHTMUD_DEBUG_DIR` in debug builds.
+The test uses a temporary profile via `BLIGHTFUGUE_DEBUG_DIR` in debug builds.
 
 For the experimental Linux screen reader bridge, build with
 `cargo build --features accessibility`, then enter
@@ -135,7 +106,7 @@ commands that might fit your system:
 ### Compile without spellchecking
 
 Some users may encounter issues building the spellcheck feature on MacOS ARM64 (M1/M2). To
-build Blightmud without spellcheck and animations, use `--no-default-features`. E.g.:
+build BlightFugue without spellcheck and animations, use `--no-default-features`. E.g.:
 
 - Install rust
 - Run `cargo build --no-default-features` or `cargo build --no-default-features --features text-to-speech`
@@ -149,31 +120,12 @@ or `alsa-lib` on Arch). Use `--features audio,text-to-speech` for both features.
 
 ### Nix
 
-If you're using [Nix](https://nixos.org/) or NixOS you can try Blightmud
-right away with:
-
-- `nix run github:blightmud/blightmud`
-
-For developers, once you've cloned this repo you can use the 
-[Blightmud flake](flake.nix) directly, or with [direnv](https://direnv.net/), to
-have a ready-to-go and self-contained build environment:
-
-- Run `nix build` to build Blightmud without text to speech.
-- Run `nix build .#blightmud-tts` to build Blightmud with text to speech.
-- Run `nix develop` to enter a dev. env. with Rust nightly.
-- Run `nix develop .#stable` to enter a dev. env. with the latest stable Rust.
-
-## Support, questions and help
-
-Join our [discord](https://discord.gg/qnxgUC5) post an [issue](https://github.com/Blightmud/Blightmud/issues/new/choose) or post a question in [discussions](https://github.com/Blightmud/Blightmud/discussions)
+From the checkout run `nix run .`, `nix build` or `nix build .#blightfugue-tts`.
+Use `nix develop` for nightly Rust or `nix develop .#stable` for stable Rust.
 
 ## Contributing
 
-All contributions are welcome. Check out [contributing guidelines](CONTRIBUTING.md).
+See the [contributing guidelines](CONTRIBUTING.md). Submit changes to
+[BlightFugue](https://github.com/kruton/BlightFugue) on the `dev` branch.
 
-## Side notes
-
-This is my first rust project that has actually grown a bit. Some things might
-look silly but thanks to rust they should still be safe. Anywho. If you find
-some antipattern where you have a better idea I'm more then happy to se the PR
-and learn some more rustier ways.
+BlightFugue retains Blightmud's [GPL license](LICENSE).

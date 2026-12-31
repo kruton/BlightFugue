@@ -1,4 +1,4 @@
-use common::{join_blightmud, setup};
+use common::{join_blightfugue, setup};
 use flate2::write::ZlibEncoder;
 use flate2::Compression;
 use libmudtelnet::telnet::{op_command::*, op_option::*};
@@ -26,7 +26,7 @@ fn test_mccp2_negotiation() {
     assert_eq!(connection.read(3), &[IAC, DO, MCCP2]);
 
     connection.close();
-    join_blightmud(handle);
+    join_blightfugue(handle);
 }
 
 #[test]
@@ -57,7 +57,7 @@ fn test_mccp2_decompression() {
     );
 
     connection.close();
-    join_blightmud(handle);
+    join_blightfugue(handle);
 }
 
 #[test]
@@ -91,5 +91,5 @@ fn test_mccp2_incremental() {
     );
 
     connection.close();
-    join_blightmud(handle);
+    join_blightfugue(handle);
 }

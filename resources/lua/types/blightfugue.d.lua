@@ -679,7 +679,7 @@ function CoreLib.exec(cmd) end
 ---@return integer
 function CoreLib.time() end
 
----Returns the command-line arguments passed to blightmud as a table.
+---Returns the command-line arguments passed to blightfugue as a table.
 ---@return string[]
 function CoreLib.command_line() end
 

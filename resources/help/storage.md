@@ -4,14 +4,14 @@ These methods allow you to store your data in session local in-memory storage
 or disk storage.  Both kinds of storage are key-value database, where both key
 and value are strings. You can use json.encode/json.decode to store more
 complex data as your value. Data in session storage survive script resets, and
-data in disk storage are permanent between Blightmud restarts.
+data in disk storage are permanent between BlightFugue restarts.
 
 ##
 
 ***store.session_write(key, data)***
 
 Writes data to in-memory session storage. Data will survive script resets,
-but will be emptied after Blightmud restart.
+but will be emptied after BlightFugue restart.
 
 - `key`     The identifier for the data (string)
 - `value`   Content of your data (string)
@@ -38,7 +38,7 @@ local session_data = json.decode(store.session_read("fight_settings"))
 ***store.disk_write(key, data)***
 
 Writes data to settings file (store/data.ron) in your local filesystem. This
-data will be permanent between Blightmud restarts.
+data will be permanent between BlightFugue restarts.
 
 - `key`     The identifier for the data (string)
 - `value`   Content of your data (string)

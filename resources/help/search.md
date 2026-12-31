@@ -45,7 +45,7 @@ By default this module is utilized as follows:
 - `ctrl + up/down` will let you step through matches
 - `ctrl + pgup/pgdn` will step through output lines
 
-Blightmud will do it's best to attempt to hilite matches. However this can
+BlightFugue will do it's best to attempt to hilite matches. However this can
 disrupt mud color coding while searching or be disrupted by mud color encoding.
 
 Stepping through output lines can in some cases match mud output if your mud

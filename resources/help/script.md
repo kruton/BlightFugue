@@ -1,6 +1,6 @@
 # The script module
 
-Exposes methods to load and reset lua code in blightmud.
+Exposes methods to load and reset lua code in blightfugue.
 
 ##
 

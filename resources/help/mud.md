@@ -146,7 +146,7 @@ Reconnect to the specified world or the current callback’s world.
 
 This method will add a listener for mud output. All lines received from the mud
 will be provided to the registered callback for processing. This is one of the
-core systems in blightmud and what's being used for the trigger system to
+core systems in blightfugue and what's being used for the trigger system to
 operate. For a general user this method should not be needed.
 
 The provided callback will receive one argument. A line object. See `/help
@@ -161,7 +161,7 @@ modifications to the line will not be accounted for in later processing.
 
 This method will add a listener for user input to the mud. All input lines from
 the user will be sent to this callback.  This is one of the core systems in
-blightmud and what's being used for the alias system to operate. For a general
+blightfugue and what's being used for the alias system to operate. For a general
 user this method should not be needed.
 
 The provided callback will receive one argument. A line object. See `/help
@@ -173,14 +173,14 @@ modifications to the line will not be accounted for in later processing.
 ##
 
 ***mud.add_tag(tag)***
-Adds a tag for the current mud in the topbar of Blightmud after the hostname.
+Adds a tag for the current mud in the topbar of BlightFugue after the hostname.
 
 - `tag` The tag you want to add
 
 ```lua
 mud.add_tag("GMCP")
 mud.add_tag("MSDP")
--- Will display "somemud.org:4000 [GMCP][MSDP]" in the top bar of Blightmud
+-- Will display "somemud.org:4000 [GMCP][MSDP]" in the top bar of BlightFugue
 ```
 
 The primary use for this function is to indicate what telnet protocols are
@@ -189,4 +189,4 @@ active for the current mud.
 ##
 
 ***mud.clear_tags()***
-Removes all tags from the topbar of Blightmud except for the hostname
+Removes all tags from the topbar of BlightFugue except for the hostname

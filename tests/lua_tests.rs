@@ -1,5 +1,5 @@
 use anyhow::Result;
-use blightmud::RuntimeConfig;
+use blightfugue::RuntimeConfig;
 
 mod common;
 
@@ -8,8 +8,8 @@ fn test_script(script: &str) {
     rt.headless_mode = true;
     rt.integration_test = true;
     rt.script = Some(script.to_string());
-    let handle = common::start_blightmud(rt);
-    common::join_blightmud(handle);
+    let handle = common::start_blightfugue(rt);
+    common::join_blightfugue(handle);
 }
 
 #[test]
@@ -70,7 +70,7 @@ fn test_mud() -> Result<()> {
     rt.integration_test = true;
     rt.script = Some("tests/test_mud.lua".to_string());
     rt.connect = Some(server.local_addr.to_string());
-    let handle = common::start_blightmud(rt);
+    let handle = common::start_blightfugue(rt);
 
     let mut connection = server.listen()?;
 
@@ -84,6 +84,6 @@ fn test_mud() -> Result<()> {
         }
     }
 
-    common::join_blightmud(handle);
+    common::join_blightfugue(handle);
     Ok(())
 }

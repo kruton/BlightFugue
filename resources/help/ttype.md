@@ -1,9 +1,9 @@
 # TTYPE
 
-Blightmud will negotiate TTYPE when available on the current mud.
+BlightFugue will negotiate TTYPE when available on the current mud.
 The defaults are:
 
-- `IAC SB TTYPE SEND "BLIGHTMUD" IAC SE`
+- `IAC SB TTYPE SEND "BLIGHTFUGUE" IAC SE`
 - `IAC SB TTYPE SEND "$TERM" IAC SE`
 - `IAC SB TTYPE SEND "MTTS 271" IAC SE`
 
@@ -13,11 +13,11 @@ You may override TERM and MTTS with the following functions.
 More info about MTTS can be found at [](https://tintin.mudhalla.net/protocols/mtts/).
 
 Modifications to the TTYPE MTTS value must be made before you connect to a mud.
-Once Blightmud and the server have agreed to use TTYPE the negotation stack
-that Blightmud will send is generated. You need to make your changes before
+Once BlightFugue and the server have agreed to use TTYPE the negotation stack
+that BlightFugue will send is generated. You need to make your changes before
 this point.
 
-If Blightmud is in reader mode or TTS is enabled `MTTS_SCREEN_READER` will be
+If BlightFugue is in reader mode or TTS is enabled `MTTS_SCREEN_READER` will be
 added to the MTTS value automatically. This will not happen if
 `MTTS_SCREEN_READER` has been manually toggled through either
 `ttype.add_option(MTTS_SCREEN_READER)` or

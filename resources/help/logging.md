@@ -33,7 +33,7 @@ viewing the world.
 
 - The default is 100 lines. Choose 1 to 2,000. The request is queued
   for the calling world, even if another world is in front.
-- Blightmud reads the last MiB of the newest previous log in the
+- BlightFugue reads the last MiB of the newest previous log in the
   world's folder. It skips the open log, blank lines and lines marked
   as input with `> `, including timestamped input. A server line using
   that same prefix is skipped too. Each line is limited to 4,096 characters.

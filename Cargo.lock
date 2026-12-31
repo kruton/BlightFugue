@@ -596,7 +596,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "blightmud"
+name = "blightfugue"
 version = "0.0.0"
 dependencies = [
  "ansi-to-tui",

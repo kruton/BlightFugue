@@ -104,7 +104,7 @@ impl UserInterface for SplitScreen {
                     row.visible = show_indicator;
                     row.prefix = Some(if brand {
                         TopPrefix {
-                            text: " Blightmud ".to_string(),
+                            text: " BlightFugue ".to_string(),
                             style: TopPrefixStyle::Brand,
                         }
                     } else {

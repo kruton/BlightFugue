@@ -1,6 +1,6 @@
 # Log
 
-This module allows you to interact with the logging capabilities of Blightmud.
+This module allows you to interact with the logging capabilities of BlightFugue.
 
 ##
 

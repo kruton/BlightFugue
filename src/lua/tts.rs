@@ -142,7 +142,7 @@ impl UserData for Tts {
                 backend
                     .writer
                     .send(Event::Error(
-                        "Blightmud was not compiled with text-to-speech enabled".to_string(),
+                        "BlightFugue was not compiled with text-to-speech enabled".to_string(),
                     ))
                     .unwrap();
                 Ok(func)
@@ -153,7 +153,7 @@ impl UserData for Tts {
                 backend
                     .writer
                     .send(Event::Error(
-                        "Blightmud was not compiled with text-to-speech enabled".to_string(),
+                        "BlightFugue was not compiled with text-to-speech enabled".to_string(),
                     ))
                     .unwrap();
                 Ok(func)

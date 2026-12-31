@@ -148,7 +148,7 @@ fn filter_screen_clear_sequences(s: &str) -> (String, bool) {
                         continue;
                     } else if param.is_empty() || param == "0" {
                         // We are not interested in 'empty' and 0 since they clear from line to
-                        // bottom of screen which isn't really applicable for Blightmud, so these are
+                        // bottom of screen which isn't really applicable for BlightFugue, so these are
                         // just filtered.
                         continue;
                     } else {

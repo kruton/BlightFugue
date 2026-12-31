@@ -1,7 +1,7 @@
 use std::env;
 
-use blightmud::{PROJECT_NAME, VERSION};
-use common::{join_blightmud, setup};
+use blightfugue::{PROJECT_NAME, VERSION};
+use common::{join_blightfugue, setup};
 use libmudtelnet::telnet::{op_command::*, op_option::*};
 
 mod common;
@@ -15,7 +15,7 @@ fn test_ttype_negotiation() -> std::io::Result<()> {
     connection.send(&[IAC, SB, TTYPE, SEND, IAC, SE]);
     assert_eq!(
         connection.recv(),
-        vec![&[IAC, SB, TTYPE, IS][..], b"BLIGHTMUD", &[IAC, SE][..]].concat()
+        vec![&[IAC, SB, TTYPE, IS][..], b"BLIGHTFUGUE", &[IAC, SE][..]].concat()
     );
     connection.send(&[IAC, SB, TTYPE, SEND, IAC, SE]);
     let term = if let Ok(term) = env::var("TERM") {
@@ -40,7 +40,7 @@ fn test_ttype_negotiation() -> std::io::Result<()> {
     );
 
     connection.close();
-    join_blightmud(handle);
+    join_blightfugue(handle);
     Ok(())
 }
 
@@ -75,6 +75,6 @@ fn test_gmcp_negotiation() -> std::io::Result<()> {
     assert!(response == alt1 || response == alt2);
 
     connection.close();
-    join_blightmud(handle);
+    join_blightfugue(handle);
     Ok(())
 }

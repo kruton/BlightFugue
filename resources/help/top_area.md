@@ -8,7 +8,7 @@ single line built from a bar character, an optional prefix badge, and a
 body. Two built-in rows ship by default:
 
 ```
-tab_indicator   ═══ Blightmud ══ [main] │ (chat·3) │ (combat) ════════
+tab_indicator   ═══ BlightFugue ══ [main] │ (chat·3) │ (combat) ════════
 host_status     ═ swmud.org:7777 [tag1][tag2] ═══════════════════════
 ```
 
@@ -24,7 +24,7 @@ Hidden until 2+ tabs are configured. See `/help tabs` for the Lua API
 to create tabs, add filters, and switch between them.
 
 - `/set tab_indicator_visible false`   Hide the row entirely.
-- `/set tab_indicator_brand   false`   Drop the `═══ Blightmud ══` prefix.
+- `/set tab_indicator_brand   false`   Drop the `═══ BlightFugue ══` prefix.
 - `/set tab_indicator_inline  true`    Splice tabs into the `host_status`
                                        row instead of using a dedicated row.
 

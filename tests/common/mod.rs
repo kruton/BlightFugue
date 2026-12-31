@@ -1,22 +1,22 @@
 use std::thread::{self, JoinHandle};
 
 use anyhow::Result;
-use blightmud::RuntimeConfig;
+use blightfugue::RuntimeConfig;
 
 pub mod server;
 pub use server::Server;
 
 use self::server::Connection;
 
-pub fn start_blightmud(rt: RuntimeConfig) -> JoinHandle<Result<()>> {
-    thread::spawn(|| -> Result<()> { blightmud::start(rt) })
+pub fn start_blightfugue(rt: RuntimeConfig) -> JoinHandle<Result<()>> {
+    thread::spawn(|| -> Result<()> { blightfugue::start(rt) })
 }
 
 #[allow(dead_code)]
-pub fn join_blightmud(handle: JoinHandle<Result<()>>) {
+pub fn join_blightfugue(handle: JoinHandle<Result<()>>) {
     assert!(
         handle.join().unwrap().is_ok(),
-        "Blightmud didn't exit cleanly"
+        "BlightFugue didn't exit cleanly"
     );
 }
 
@@ -31,7 +31,7 @@ pub fn setup(script_file: Option<String>) -> (Connection, JoinHandle<Result<()>>
     rt.integration_test = true;
     println!("Test server running at: {}", server.local_addr);
     rt.connect = Some(format!("{}", server.local_addr));
-    let handle = start_blightmud(rt);
+    let handle = start_blightfugue(rt);
 
     let connection = server.listen();
     assert!(connection.is_ok());

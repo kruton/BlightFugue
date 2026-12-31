@@ -1,6 +1,6 @@
 # Plugin
 
-Blightmud has a rudimentary way of handling plugins to allow for easier sharing
+BlightFugue has a rudimentary way of handling plugins to allow for easier sharing
 of lua scripts between users. It's all based off of git.
 
 The following macros exist to help manually adding and loading plugins.
@@ -32,7 +32,7 @@ Fetches a plugin to your local machine. If with_submodules is true, it will fetc
 ##
 
 ***plugin.load(name)***
-Load a plugins main script into blightmud
+Load a plugins main script into blightfugue
 
 - `name`    The name of the plugin
 
@@ -77,6 +77,6 @@ Returns a list of all enabled (autoloaded) plugins
 ##
 
 ***plugin.dir(plugin) -> Path***
-Returns the path to blightmuds root plugin dir or the path to a given plugin.
+Returns the path to BlightFugue's root plugin dir or the path to a given plugin.
 
 - `plugin`  The name of a plugin, *optional*.

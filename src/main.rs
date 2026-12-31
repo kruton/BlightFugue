@@ -1,6 +1,6 @@
 use std::env;
 
-use blightmud::{register_panic_hook, RuntimeConfig, PROJECT_NAME, VERSION};
+use blightfugue::{register_panic_hook, RuntimeConfig, PROJECT_NAME, VERSION};
 use getopts::Options;
 
 fn print_help(program: &str, opts: Options) {
@@ -55,10 +55,10 @@ fn setup_options() -> Options {
     opts.optflag(
         "c",
         "no-update-check",
-        "Skip checking for new Blightmud versions at startup",
+        "Skip checking for new BlightFugue versions at startup",
     );
     opts.optopt("", "codec", "Specify the codec to use for the MUD", "UTF8");
-    //opts.optflag("H", "headless-mode", "Runs Blightmud without a TUI");
+    //opts.optflag("H", "headless-mode", "Runs BlightFugue without a TUI");
 
     opts
 }
@@ -93,7 +93,7 @@ fn main() {
     }
 
     register_panic_hook(rt.headless_mode);
-    if let Err(error) = blightmud::start(rt) {
+    if let Err(error) = blightfugue::start(rt) {
         panic!("Panic: {error}");
     }
 }
@@ -101,12 +101,12 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use blightmud::RuntimeConfig;
+    use blightfugue::RuntimeConfig;
 
     #[test]
     fn test_config_parse() {
         let args: Vec<String> = vec![
-            "blightmud",
+            "blightfugue",
             "--no-update-check",
             "--verbose",
             "--connect",
@@ -130,7 +130,7 @@ mod tests {
     #[test]
     fn test_config_parse_codec() {
         let args: Vec<String> = vec![
-            "blightmud",
+            "blightfugue",
             "--no-update-check",
             "--verbose",
             "--connect",
@@ -151,7 +151,7 @@ mod tests {
         assert_eq!(rt.codec, Some(encoding_rs::GBK));
 
         let args: Vec<String> = vec![
-            "blightmud",
+            "blightfugue",
             "--no-update-check",
             "--verbose",
             "--connect",

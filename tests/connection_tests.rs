@@ -1,5 +1,5 @@
-use blightmud::RuntimeConfig;
-use common::{join_blightmud, Server};
+use blightfugue::RuntimeConfig;
+use common::{join_blightfugue, Server};
 
 mod common;
 
@@ -13,14 +13,14 @@ fn test_connect() {
     rt.eval = Some(include_str!("common/quit_on_disconnect.lua").to_string());
     rt.connect = Some(format!("{}", server.local_addr));
     rt.integration_test = true;
-    let handle = common::start_blightmud(rt);
+    let handle = common::start_blightfugue(rt);
 
     let connection = server.listen();
     assert!(connection.is_ok());
     let connection = connection.unwrap();
     assert!(connection.stream.is_some());
     connection.close();
-    join_blightmud(handle)
+    join_blightfugue(handle)
 }
 
 #[test]
@@ -40,14 +40,14 @@ fn test_connect_world() {
         server.local_addr.ip(),
         server.local_addr.port()
     ));
-    let handle = common::start_blightmud(rt);
+    let handle = common::start_blightfugue(rt);
 
     let connection = server.listen();
     assert!(connection.is_ok());
     let connection = connection.unwrap();
     assert!(connection.stream.is_some());
     connection.close();
-    join_blightmud(handle);
+    join_blightfugue(handle);
 }
 
 #[test]
@@ -59,7 +59,7 @@ fn test_reconnect_world() {
     rt.integration_test = true;
     rt.connect = Some(server.local_addr.to_string());
     rt.script = Some("tests/test_reconnect.lua".to_string());
-    join_blightmud(common::start_blightmud(rt))
+    join_blightfugue(common::start_blightfugue(rt))
 }
 
 #[test]
@@ -71,7 +71,7 @@ fn test_is_connected() {
     rt.integration_test = true;
     rt.connect = Some(server.local_addr.to_string());
     rt.script = Some("tests/is_connected.lua".to_string());
-    join_blightmud(common::start_blightmud(rt))
+    join_blightfugue(common::start_blightfugue(rt))
 }
 
 #[test]
@@ -115,7 +115,7 @@ end)
     rt.headless_mode = true;
     rt.integration_test = true;
     rt.eval = Some(lua_script);
-    let handle = common::start_blightmud(rt);
+    let handle = common::start_blightfugue(rt);
 
     let conn_a = server_a.listen();
     assert!(conn_a.is_ok());
@@ -127,7 +127,7 @@ end)
     let conn_b = conn_b.unwrap();
     assert!(conn_b.stream.is_some());
 
-    join_blightmud(handle);
+    join_blightfugue(handle);
 }
 
 #[test]
@@ -157,7 +157,7 @@ fn background_world_receives_protocol_reply() {
         port_a = server_a.local_addr.port(),
         port_b = server_b.local_addr.port(),
     ));
-    let handle = common::start_blightmud(rt);
+    let handle = common::start_blightfugue(rt);
     let mut a = server_a.listen().unwrap();
     let mut b = server_b.listen().unwrap();
     assert!(a.recv_string().contains("ready"));
@@ -186,7 +186,7 @@ fn background_world_receives_protocol_reply() {
         .unwrap();
     let wrong_world_reply = b.recv();
     a.send(b"review_done\r\n");
-    join_blightmud(handle);
+    join_blightfugue(handle);
     assert!(
         reply.windows(4).any(|w| w == [255, 250, 24, 0]),
         "missing TTYPE reply: {reply:?}"
@@ -226,7 +226,7 @@ fn dc_closes_connected_world_and_returns_to_console_in_opening_order() {
         port_a = server_a.local_addr.port(),
         port_b = server_b.local_addr.port()
     ));
-    join_blightmud(common::start_blightmud(rt));
+    join_blightfugue(common::start_blightfugue(rt));
 }
 
 fn expect(connection: &mut common::server::Connection, text: &str) {
@@ -284,13 +284,13 @@ fn world_commands_keep_background_connections_and_route_sends() {
         )),
         ..Default::default()
     };
-    let handle = common::start_blightmud(rt);
+    let handle = common::start_blightfugue(rt);
     let mut a = a.listen().unwrap();
     let mut b = b.listen().unwrap();
     expect(&mut a, "done\r\n");
     expect(&mut b, "hello  there\r\ndone\r\n");
     a.send(b"received\r\n");
-    join_blightmud(handle);
+    join_blightfugue(handle);
 }
 
 #[test]
@@ -330,7 +330,7 @@ fn background_trigger_can_address_source_foreground_and_explicit_world() {
         )),
         ..Default::default()
     };
-    let handle = common::start_blightmud(rt);
+    let handle = common::start_blightfugue(rt);
     let mut source = a.listen().unwrap();
     let mut foreground = b.listen().unwrap();
     expect(&mut source, "ready\r\n");
@@ -338,5 +338,5 @@ fn background_trigger_can_address_source_foreground_and_explicit_world() {
     expect(&mut source, "source\r\nexplicit\r\ndelayed\r\n");
     expect(&mut foreground, "visible\r\nalias-b\r\n");
     foreground.send(b"done\r\n");
-    join_blightmud(handle);
+    join_blightfugue(handle);
 }

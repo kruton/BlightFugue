@@ -15,7 +15,7 @@ impl Bridge {
     pub fn new() -> Self {
         Self {
             alerts: Default::default(),
-            tree: Molerat::new_atspi("Blightmud"),
+            tree: Molerat::new_atspi("BlightFugue"),
         }
     }
 

@@ -830,7 +830,7 @@ impl UserData for Blight {
 
         // Set or clear the keyboard-shortcut hint shown in the tab
         // indicator. Pass `nil` (or no second arg) to clear an existing
-        // hint. Display-only — Blightmud does NOT bind the key for you.
+        // hint. Display-only — BlightFugue does NOT bind the key for you.
         methods.add_function(
             "set_tab_shortcut",
             |ctx, (name, shortcut): (String, Option<String>)| -> mlua::Result<()> {

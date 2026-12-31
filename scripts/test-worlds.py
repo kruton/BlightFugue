@@ -35,6 +35,14 @@ def wait_for(text, *, input_line=False):
     raise AssertionError(f"Missing {text!r} in terminal output\n{screen}")
 
 
+def wait_mouse_mode(expected):
+    deadline = time.monotonic() + 5
+    while tmux("display-message", "-p", "#{mouse_any_flag}").strip() != expected:
+        if time.monotonic() > deadline:
+            raise AssertionError(f"Mouse capture did not switch to {expected}")
+        time.sleep(0.05)
+
+
 def wait_status(text, *, visible=True):
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline:
@@ -110,6 +118,8 @@ def exercise(first, second):
     a = f"127.0.0.1:{first.getsockname()[1]}"
     b = f"127.0.0.1:{second.getsockname()[1]}"
     wait_status(" (no world) ")
+    wait_for("BlightFugue")
+    wait_for("fork of Blightmud")
     tmux("send-keys", "/help", "Enter")
     wait_for("Search help")
     tmux("send-keys", "copy previous output")
@@ -122,15 +132,15 @@ def exercise(first, second):
     tmux("send-keys", "C-g")
     wait_for("›", input_line=True)
     for world, text in [(a, "previous-one"), (b, "previous-two")]:
-        directory = Path(os.environ["BLIGHTMUD_DEBUG_DIR"]) / "data" / "logs" / world.replace(":", "%3A")
+        directory = Path(os.environ["BLIGHTFUGUE_DEBUG_DIR"]) / "data" / "logs" / world.replace(":", "%3A")
         directory.mkdir(parents=True, exist_ok=True)
         (directory / "20000101.00:00:00.log").write_text(
             f"outside-tail\n{text}\n[12:34:56] > private-input\nlast-{text}\n"
         )
-    assert tmux("display-message", "-p", "#{mouse_any_flag}").strip() == "1"
+    wait_mouse_mode("1")
     tmux("send-keys", "/set mouse_enabled off", "Enter")
     wait_for("mouse_enabled => off")
-    assert tmux("display-message", "-p", "#{mouse_any_flag}").strip() == "0"
+    wait_mouse_mode("0")
     wait_for("›", input_line=True)
     tmux("send-keys", "/")
     wait_for("Tab complete")
@@ -296,10 +306,10 @@ def exercise_recall(first, second):
 def exercise_reader(a, b, first, second):
     tmux("send-keys", "/set mouse_enabled on", "Enter")
     wait_for("mouse_enabled => on")
-    assert tmux("display-message", "-p", "#{mouse_any_flag}").strip() == "1"
+    wait_mouse_mode("1")
     tmux("send-keys", "/set reader_mode on", "Enter")
     wait_for("reader_mode => on")
-    assert tmux("display-message", "-p", "#{mouse_any_flag}").strip() == "0"
+    wait_mouse_mode("0")
     tmux("send-keys", "reader-draft", "F5", "Alex")
     wait_for("[Profile editor] Name: Alex", input_line=True)
     tmux("send-keys", "Tab", "private")
@@ -352,7 +362,7 @@ def exercise_reader(a, b, first, second):
     wait_for(f"[{a} connected]")
     wait_for("reader-first-unread")
     assert "reader-second-live" not in tmux("capture-pane", "-p")
-    assert tmux("display-message", "-p", "#{mouse_any_flag}").strip() == "1"
+    wait_mouse_mode("1")
 
 
 def wait_divider(column):
@@ -635,7 +645,7 @@ if __name__ == "__main__":
         server() as a,
         server() as b,
     ):
-        os.environ["BLIGHTMUD_DEBUG_DIR"] = root
+        os.environ["BLIGHTFUGUE_DEBUG_DIR"] = root
         script.write(b"""
             mud.on_connect(function()
                 history.restore_output(2)
@@ -683,7 +693,7 @@ if __name__ == "__main__":
                     test "$before" = "$(stty -g)" && echo terminal-restored
                 read -r done
              """, "test-worlds", script.name,
-             str(Path(os.getenv("CARGO_TARGET_DIR", "target")) / "debug/blightmud"))
+             str(Path(os.getenv("CARGO_TARGET_DIR", "target")) / "debug/blightfugue"))
         try:
             exercise(a, b)
             tmux("send-keys", "/quit", "Enter")

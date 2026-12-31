@@ -48,14 +48,14 @@
             inherit system;
             overlays = [ (import inputs.rust-overlay) ];
           };
-          packages.default = self'.packages.blightmud;
+          packages.default = self'.packages.blightfugue;
           devShells.default = self'.devShells.nightly;
 
-          # Blightmud w/ text to speech enabled.
-          packages.blightmud-tts =
+          # BlightFugue w/ text to speech enabled.
+          packages.blightfugue-tts =
             pkgs.rustPlatform.buildRustPackage (withFeatures ["audio" "text-to-speech"]);
-          # Blightmud w/o text to speech enabled.
-          packages.blightmud =
+          # BlightFugue w/o text to speech enabled.
+          packages.blightfugue =
             pkgs.rustPlatform.buildRustPackage (withFeatures ["audio"]);
 
           # Nightly Rust dev env
