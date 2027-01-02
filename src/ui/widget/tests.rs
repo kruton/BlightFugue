@@ -330,3 +330,40 @@ fn object_links_follow_rendered_columns_and_world() {
     })
     .unwrap();
 }
+
+#[test]
+fn resize_between_pane_layout_and_draw_keeps_links_inside_output() {
+    use crate::session::{WorldManager, CONSOLE};
+    use ratatui::layout::{Rect, Size};
+
+    let mut wm = WorldManager::new(None);
+    wm.ensure_world("away", None);
+    wm.panes
+        .split(CONSOLE, "away", true, Rect::new(0, 0, 81, 12))
+        .unwrap();
+    wm.worlds["away"]
+        .tab_set
+        .lock()
+        .unwrap()
+        .route_background(&Line::from("#123.name"));
+    let mut model = Model::new(History::for_tab(10), Options::default());
+    model.prepare_panes(&mut wm, Size::new(81, 12));
+    let mut terminal = ratatui::Terminal::new(TestBackend::new(81, 12)).unwrap();
+    for (width, height) in [(45, 12), (81, 10), (1, 1), (30, 8), (81, 12)] {
+        terminal.backend_mut().resize(width, height);
+        terminal
+            .draw(|frame| {
+                let targets = model.draw(frame);
+                for bar in &targets.dividers {
+                    assert!(bar.area.right() <= width && bar.area.bottom() < height);
+                }
+                if width < 81 || height < 12 {
+                    assert!(targets.objects.is_empty());
+                }
+                if width == 81 && height == 12 {
+                    assert_eq!(targets.objects[0].2, "#123.name");
+                }
+            })
+            .unwrap();
+    }
+}

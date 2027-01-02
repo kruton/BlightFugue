@@ -397,7 +397,13 @@ impl Model {
                 .gauge_style(Style::new().fg(accent).bg(bg));
             frame.render_widget(bar, row(area, end));
         }
-        for bar in &self.dividers {
+        let output = Rect::new(area.x, y, area.width, end - y);
+        let mut dividers = self.dividers.clone();
+        dividers.retain_mut(|bar| {
+            bar.area = bar.area.intersection(output);
+            !bar.area.is_empty()
+        });
+        for bar in &dividers {
             for r in bar.area.y..bar.area.bottom() {
                 let rule = if bar.vertical {
                     "│".into()
@@ -409,7 +415,7 @@ impl Model {
         }
         let mut objects = vec![];
         for pane in &self.panes {
-            let a = pane.view.area;
+            let a = pane.view.area.intersection(output);
             if a.is_empty() {
                 continue;
             }
@@ -424,8 +430,13 @@ impl Model {
                 frame.render_widget(Paragraph::new(label).style(style), row(a, a.y));
             }
             for line in &pane.page {
-                frame.render_widget(line.paragraph.clone(), line.rect);
-                if modal.is_none() {
+                let visible = line.rect.intersection(a);
+                if visible.is_empty() {
+                    continue;
+                }
+                frame.render_widget(line.paragraph.clone(), visible);
+                // Reflow can truncate a reference, so wait for the next layout to link it.
+                if modal.is_none() && visible == line.rect {
                     let buf = frame.buffer_mut();
                     for y in line.rect.y..line.rect.bottom() {
                         let mut x = line.rect.x;
@@ -480,7 +491,7 @@ impl Model {
                     }
                 }
             }
-            if pane.view.has_prompt {
+            if pane.view.has_prompt && a.bottom() == pane.view.area.bottom() {
                 frame.render_widget(Paragraph::new(ansi(&pane.prompt)), row(a, a.bottom() - 1));
             }
         }
@@ -505,7 +516,7 @@ impl Model {
         }
         MouseTargets {
             objects,
-            dividers: self.dividers.clone(),
+            dividers,
             editor: input,
             offset,
             popup,
